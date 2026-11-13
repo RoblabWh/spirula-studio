@@ -218,6 +218,12 @@ meshing_raster / visualizer 1; rasterize_moments 3; rasterize_fwd 4;
 projection_fwd 6; rasterize_bwd 6; projection_bwd 7; projection_qgrad 9;
 fpbo 12 (13 axes, still under `SpecList::kMax` = 16).
 
+**Not ported: the rolling-shutter tail** (`kCameraRowWithShutter`,
+docs/notes/rolling-shutter.md). The CUDA 3DGUT kernels read it; these
+launchers assume the 8-float row, so `TrainerSession::camera_rows` refuses a
+Vulkan 3dgut run that would need it (`--rolling-shutter off` trains with a
+global shutter). A deliberate gap in the two-backend rule, pending a port.
+
 The one axis declared after `kDistortion` is warp's `kFromSource` (ID 1),
 which selects the source-camera projection in the wide warps: it trails so the
 launches that never re-distort keep passing their one-element `SpecList`.

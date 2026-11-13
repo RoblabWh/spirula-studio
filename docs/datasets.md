@@ -169,6 +169,13 @@ a lone one -- are an error rather than a cloud of zero size. The log line
 `Seed points drawn at random` gives the count, shape, centre and the three
 standard deviations it used.
 
+## Rolling shutter
+
+A COLMAP model may carry `rolling_shutter.txt` beside `images.txt`: each
+image's pose at its first and last exposed row. `--primitive 3dgut` on the
+CUDA build renders every row at its own pose; `--rolling-shutter off` ignores
+the file. Format and limits: `docs/notes/rolling-shutter.md`.
+
 ## Camera models
 
 Perspective (with full radial / tangential / thin-prism distortion),
