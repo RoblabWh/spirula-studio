@@ -356,6 +356,9 @@ private:
     void seed_at_random();
     void set_alpha_config(DataManagerConfig& dm,
                           const std::vector<uint8_t>& alpha) const;
+    // post.dist_coeffs plus the rolling-shutter blocks this run renders with.
+    std::vector<float> camera_rows(const ParsedDataset& d, const PostSplitCameras& p,
+                                   bool report);
 
     // Bracket the train loop's pause gate so paused time stays out of
     // elapsed_seconds().

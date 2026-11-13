@@ -181,6 +181,7 @@ inline bool train_choices_free_form(const char* choices) {
     X(bool, warp_spherical_to_pinhole, true, "dataset", "advanced", "")      \
     X(std::string, warp_face_fit, "uniform", "dataset", "advanced", "uniform|per-face") \
     X(bool, warp_back_face, false, "dataset", "expert", "")                  \
+    X(std::string, rolling_shutter, "auto", "dataset", "advanced", "auto|off") \
     X(bool, deblur_training_images, false, "dataset", "stub", "")            \
                                                                              \
     /* ==== scene -- how the capture is placed, oriented and scaled ==== */  \
@@ -426,7 +427,7 @@ struct TrainConfig {
     X(train_split_fraction) \
     X(eval_interval) X(depth_unit_scale_factor) X(validation_fraction) \
     X(warp_to_pinhole) X(warp_spherical_to_pinhole) X(warp_face_fit) \
-    X(warp_back_face) \
+    X(warp_back_face) X(rolling_shutter) \
     X(load_masks) \
     X(load_depths) X(load_normals) X(relative_scale) \
     X(cap_max) X(random_init) X(random_init_fraction) X(random_init_distribution) \
