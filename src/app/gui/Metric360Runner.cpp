@@ -29,6 +29,9 @@ const StageMark kStages[] = {
     {&MM::stage_stitch, 0.35f, 0.12f}, {&MM::stage_poses, 0.50f, 0.18f},
     {&MM::stage_sfm, 0.52f, 0.19f},    {&MM::stage_ba, 0.62f, 0.22f},
     {&MM::stage_depth, 0.64f, 0.23f},  {&MM::stage_seed, 0.90f, 0.32f},
+    {&MM::stage_fisheye_frames, 0.15f, 0.05f}, {&MM::stage_fisheye_poses, 0.25f, 0.08f},
+    {&MM::stage_colmap_features, 0.27f, 0.09f}, {&MM::stage_colmap_match, 0.40f, 0.13f},
+    {&MM::stage_colmap_refine, 0.60f, 0.20f},   {&MM::stage_fisheye_align, 0.95f, 0.33f},
     {&MM::stage_train, 0.98f, 0.35f},
 };
 
@@ -45,6 +48,7 @@ std::vector<std::string> metric360_args(const Metric360Job& job) {
     auto opt = [&](const char* flag, const std::string& v) {
         if (!v.empty()) a.insert(a.end(), {flag, v});
     };
+    opt("--mode", job.mode);
     opt("--out", job.output);
     opt("--basalt", job.basalt);
     opt("--vio-launcher", job.vio_launcher);

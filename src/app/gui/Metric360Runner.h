@@ -23,6 +23,7 @@ struct Metric360Job {
     std::string vio_lens = "both";   // both, cam0 or cam1
     std::string sdk;            // the user's Insta360 MediaSDK folder
     std::string sdk_launcher;
+    std::string mode = "equirect";   // the panel drives the MediaSDK stitch; fisheye needs COLMAP
     float step_m = 1.0f, step_deg = 15.0f;
     bool train = false;
 };

@@ -136,9 +136,23 @@ if(SS_BUILD_SFM)
          ${SS_SRC}/app/cli/sfm_ba.cpp
          ${SS_SRC}/app/cli/metric360_main.cpp
          ${SS_SRC}/app/Metric360.cpp
-         ${SS_SRC}/app/Metric360Prep.cpp)
+         ${SS_SRC}/app/Metric360Fisheye.cpp
+         ${SS_SRC}/app/Metric360Prep.cpp
+         ${SS_SRC}/app/FfmpegVideo.cpp
+         ${SS_SRC}/app/gui/Subprocess.cpp)
     list(APPEND SS_TOOL_DEFS SS_TOOL_SFM=1)
     list(APPEND SS_TOOL_LIBS ss_sfm)
+    # metric360's fisheye mode edits the COLMAP database it hands to an outside
+    # colmap; without SQLite that mode says so and the rest still builds.
+    find_package(SQLite3 QUIET)
+    if(SQLite3_FOUND)
+        list(APPEND SS_TOOL_DEFS SS_HAVE_SQLITE=1)
+        if(TARGET SQLite3::SQLite3)   # CMake 4.x; older ones know only the SQLite:: spelling
+            list(APPEND SS_TOOL_LIBS SQLite3::SQLite3)
+        else()
+            list(APPEND SS_TOOL_LIBS SQLite::SQLite3)
+        endif()
+    endif()
 endif()
 
 if(SS_BUILD_SAM)

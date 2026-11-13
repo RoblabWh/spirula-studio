@@ -11,7 +11,7 @@ namespace msg {
 namespace metric360 {
 
 SS_MSG_EN(tagline, "A metric 360 dataset from a drone flight: trajectory from visual-inertial "
-                   "odometry, keyframes refined against it, seed from monocular depth");
+                   "odometry, frames of both lenses refined against it");
 SS_MSG_EN(usage_line, "{0} RECORDING_00.insv|DATASET --calib CALIBRATION.json [options]");
 SS_MSG_EN(usage_dataset,
           "From a recording every stage runs: frames and IMU, Basalt odometry (or --trajectory), "
@@ -37,9 +37,10 @@ SS_MSG_EN(opt_trajectory, "TUM trajectory of the IMU (t x y z qx qy qz qw), metr
 SS_MSG_EN(opt_time_add, "Seconds the trajectory's stamps are ahead of the video's PTS");
 SS_MSG_EN(opt_depth_model, "Monocular depth model for the seed");
 SS_MSG_EN(opt_max_depth, "Farthest depth taken into the seed, metres");
-SS_MSG_EN(opt_train, "Train the splat when the dataset is ready (360-camera preset)");
+SS_MSG_EN(opt_train, "Train the splat when the dataset is ready (fisheye: 3DGUT on the COLMAP "
+                     "model; equirect: the 360-camera preset)");
 SS_MSG_EN(opt_cap_max, "Splat budget of the training: most Gaussians (default 3000000)");
-SS_MSG_EN(opt_num_iterations, "Training steps (default: the 360-camera preset, 30000)");
+SS_MSG_EN(opt_num_iterations, "Training steps (default 30000)");
 SS_MSG_EN(opt_redo, "Run every stage again, even those whose output exists");
 SS_MSG_EN(stage, "[metric360] {0}");
 SS_MSG_EN(stage_skip, "[metric360] {0}: already done");
@@ -99,6 +100,43 @@ SS_MSG_EN(gui_done, "Metric dataset ready:");
 SS_MSG_EN(gui_open, "Open dataset");
 SS_MSG_EN(gui_failed_title, "The metric dataset could not be built");
 SS_MSG_EN(err_no_dataset, "no DATASET given; see --help");
+SS_MSG_EN(opt_mode, "fisheye (default): both lenses as they are, refined by COLMAP; equirect: "
+                    "keyframes stitched by the Insta360 MediaSDK, depth seed");
+SS_MSG_EN(opt_mask, "Fisheye: lens mask, grey PNG at full resolution, 255 = keep (default: "
+                    "<calibration>_mask.png beside the calibration)");
+SS_MSG_EN(opt_rs_calib, "Fisheye: rolling-shutter readout per lens, JSON (default: "
+                        "<calibration>_rolling_shutter.json beside it; missing = global shutter)");
+SS_MSG_EN(opt_colmap, "Fisheye: the COLMAP executable, as the launcher sees it (default colmap)");
+SS_MSG_EN(opt_colmap_launcher, "Command put in front of colmap, e.g. \"docker run --rm --gpus all "
+                               "-v /data:/data colmap/colmap:latest\"");
+SS_MSG_EN(usage_fisheye,
+          "In fisheye mode (the default) the stages are: frames and IMU, Basalt odometry (or "
+          "--trajectory), frames picked by spacing at full resolution, poses from the trajectory, "
+          "COLMAP features (rolling-shutter corrected), matching, refinement, alignment back onto "
+          "the trajectory, and with --train a 3DGUT splat on the COLMAP model.");
+SS_MSG_EN(stage_fisheye_frames, "frames picked by spacing, both lenses at full resolution");
+SS_MSG_EN(stage_fisheye_poses, "posing both lenses from the trajectory");
+SS_MSG_EN(stage_colmap_features, "features (COLMAP), rolling-shutter corrected");
+SS_MSG_EN(stage_colmap_match, "matching the trajectory's pairs (COLMAP)");
+SS_MSG_EN(stage_colmap_refine, "refining the poses (COLMAP, lenses fixed)");
+SS_MSG_EN(stage_fisheye_align, "aligning the refined poses onto the trajectory");
+SS_MSG_EN(fisheye_selected, "[metric360] {0} of {1} candidate frames kept; gyro rate of the kept "
+                            "frames median {2} deg/s, all {3} deg/s");
+SS_MSG_EN(rs_keypoints, "[metric360] rolling-shutter keypoint correction: {0} images, {1} keypoints; "
+                        "shift median {2} px, p90 {3} px, max {4} px");
+SS_MSG_EN(colmap_database, "[metric360] database: {0} images, calibrated lenses; {1} pairs; init "
+                           "model with the trajectory's poses");
+SS_MSG_EN(fisheye_registered, "[metric360] {0} of {1} images registered; Sim(3) scale {2} (COLMAP -> "
+                              "trajectory)");
+SS_MSG_EN(fisheye_pose_change, "[metric360] pose change against the trajectory: position median {0} cm, "
+                               "p90 {1} cm, max {2} cm; rotation median {3} deg, max {4} deg");
+SS_MSG_EN(rs_sidecar, "[metric360] rolling shutter: {0} images (readout {1} / {2} ms), {3} outside "
+                      "the trajectory");
+SS_MSG_EN(rs_none, "[metric360] no rolling-shutter calibration at {0}: global shutter");
+SS_MSG_EN(mask_none, "[metric360] no lens mask at {0}: every pixel is used");
+SS_MSG_EN(err_mask_size, "{0} is not the size of {1}");
+SS_MSG_EN(err_no_sqlite, "this build cannot edit a COLMAP database: it was built without SQLite "
+                         "(SQLite3 development files)");
 
 }  // namespace metric360
 }  // namespace msg
