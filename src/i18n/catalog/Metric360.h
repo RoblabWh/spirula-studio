@@ -22,6 +22,7 @@ SS_MSG_EN(opt_out, "Where the dataset goes when the input is a recording (defaul
 SS_MSG_EN(opt_basalt, "Basalt checkout: build/basalt_vio and data/euroc_config.json are used "
                       "(default ~/basalt)");
 SS_MSG_EN(opt_vio_launcher, "Command put in front of basalt_vio, e.g. \"distrobox enter ros2-22-04 --\"");
+SS_MSG_EN(opt_vio_lens, "Lenses for the odometry: both (default; needs the patched Basalt), cam0 or cam1 alone");
 SS_MSG_EN(opt_sdk, "Folder of the Insta360 MediaSDK (bin/MediaSDKTest, lib/), installed by you: "
                    "it is not shipped with Spirula Studio");
 SS_MSG_EN(opt_sdk_launcher, "Command put in front of MediaSDKTest, e.g. a distrobox with the "
@@ -37,6 +38,8 @@ SS_MSG_EN(opt_time_add, "Seconds the trajectory's stamps are ahead of the video'
 SS_MSG_EN(opt_depth_model, "Monocular depth model for the seed");
 SS_MSG_EN(opt_max_depth, "Farthest depth taken into the seed, metres");
 SS_MSG_EN(opt_train, "Train the splat when the dataset is ready (360-camera preset)");
+SS_MSG_EN(opt_cap_max, "Splat budget of the training: most Gaussians (default 3000000)");
+SS_MSG_EN(opt_num_iterations, "Training steps (default: the 360-camera preset, 30000)");
 SS_MSG_EN(opt_redo, "Run every stage again, even those whose output exists");
 SS_MSG_EN(stage, "[metric360] {0}");
 SS_MSG_EN(stage_skip, "[metric360] {0}: already done");
@@ -63,6 +66,7 @@ SS_MSG_EN(exported_done, "[metric360] exported {0} + {1} frames and {2} IMU samp
 SS_MSG_EN(masked, "[metric360] masked {0} of {1} frames for the odometry");
 SS_MSG_EN(keyframes, "[metric360] {0} keyframes over {1} s");
 SS_MSG_EN(stitched, "[metric360] stitched {0} of {1} keyframes");
+SS_MSG_EN(sdk_hung, "[metric360] the MediaSDK wrote every keyframe but did not exit; stopped after {0} s");
 SS_MSG_EN(gui_failed, "spirula metric360 stopped with exit code {0}; the log has why");
 SS_MSG_EN(gui_home, "Metric 360 from a drone flight");
 SS_MSG_EN(gui_home_help, "An Insta360 / SMO 360 recording with its IMU into a dataset in metres: "
@@ -79,6 +83,7 @@ SS_MSG_EN(gui_calib, "Calibration (Basalt)");
 SS_MSG_EN(gui_output, "Dataset folder");
 SS_MSG_EN(gui_basalt, "Basalt");
 SS_MSG_EN(gui_vio_launcher, "Basalt launcher");
+SS_MSG_EN(gui_vio_lens, "Odometry lenses");
 SS_MSG_EN(gui_sdk, "Insta360 MediaSDK");
 SS_MSG_EN(gui_sdk_launcher, "SDK launcher");
 SS_MSG_EN(gui_sdk_hint, "The Insta360 MediaSDK is not part of Spirula Studio and is licensed by "

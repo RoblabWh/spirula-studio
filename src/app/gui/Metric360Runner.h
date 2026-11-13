@@ -20,6 +20,7 @@ struct Metric360Job {
     std::string output;         // dataset folder; empty = beside the recording
     std::string basalt;         // Basalt checkout; empty = ~/basalt
     std::string vio_launcher;   // e.g. "distrobox enter ros2-22-04 --"
+    std::string vio_lens = "both";   // both, cam0 or cam1
     std::string sdk;            // the user's Insta360 MediaSDK folder
     std::string sdk_launcher;
     float step_m = 1.0f, step_deg = 15.0f;

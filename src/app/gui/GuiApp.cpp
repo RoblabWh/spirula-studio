@@ -441,6 +441,7 @@ void GuiApp::load_settings() {
         else if (k == "m360_calib") _m360_job.calibration = unescape_setting(v);
         else if (k == "m360_basalt") _m360_job.basalt = unescape_setting(v);
         else if (k == "m360_vio_launcher") _m360_job.vio_launcher = unescape_setting(v);
+        else if (k == "m360_vio_lens" && (v == "both" || v == "cam0" || v == "cam1")) _m360_job.vio_lens = v;
         else if (k == "m360_sdk") _m360_job.sdk = unescape_setting(v);
         else if (k == "m360_sdk_launcher") _m360_job.sdk_launcher = unescape_setting(v);
         // accepted_license= is read from the file on demand (license_accepted).
@@ -499,6 +500,7 @@ void GuiApp::save_settings() {
     std::fprintf(f, "m360_calib=%s\n", escape_setting(_m360_job.calibration).c_str());
     std::fprintf(f, "m360_basalt=%s\n", escape_setting(_m360_job.basalt).c_str());
     std::fprintf(f, "m360_vio_launcher=%s\n", escape_setting(_m360_job.vio_launcher).c_str());
+    std::fprintf(f, "m360_vio_lens=%s\n", _m360_job.vio_lens.c_str());
     std::fprintf(f, "m360_sdk=%s\n", escape_setting(_m360_job.sdk).c_str());
     std::fprintf(f, "m360_sdk_launcher=%s\n", escape_setting(_m360_job.sdk_launcher).c_str());
     std::fprintf(f, "lang=%s\n", spirula::i18n::code(spirula::i18n::current()));

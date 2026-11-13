@@ -12,12 +12,15 @@
 #include "sfm/core/Telemetry.h"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <regex>
 #include <stdexcept>
+#include <thread>
 
 namespace fs = std::filesystem;
 
@@ -193,7 +196,10 @@ void m360_export_euroc(const M360Recording& rec, const std::string& vio_s, int w
 
 int m360_run_basalt(const M360BasaltOptions& opt, const M360Log& log) {
     const fs::path vio(opt.vio);
-    const int i = opt.lens == "cam1" ? 1 : 0;
+    // "both": the two lenses as two cameras without a shared view (patched Basalt,
+    // basalt-patches/0001-non-overlapping-cameras.patch); "cam0" / "cam1": that lens alone.
+    const bool both = opt.lens == "both";
+    const std::vector<int> lenses = both ? std::vector<int>{0, 1} : std::vector<int>{opt.lens == "cam1" ? 1 : 0};
     const JsonValue ex = json_parse_file((vio / "export.json").string());
     const int width = (int)ex.get_double("width", 960);
     const fs::path out = vio / "basalt" / opt.lens;
@@ -202,29 +208,46 @@ int m360_run_basalt(const M360BasaltOptions& opt, const M360Log& log) {
     fs::create_directories(out / "mav0" / "imu0");
     fs::copy_file(vio / "euroc" / "mav0" / "imu0" / "data.csv", out / "mav0" / "imu0" / "data.csv");
 
-    // One camera at the export's width; IMU noise for flight; the time offset
+    // The lenses at the export's width; IMU noise for flight; the time offset
     // goes into the stamps, since basalt_vio does not apply it.
     JsonValue cal = json_parse_file(opt.calibration);
     JsonValue& v = *member(cal, "value0");
-    const double s = width / member(v, "resolution")->arr.at(i).arr.at(0).as_double();
-    JsonValue intr = member(v, "intrinsics")->arr.at(i);
-    JsonValue& q = *member(intr, "intrinsics");
-    double kb[8];
-    for (int k = 0; k < 8; k++) {
-        static const char* keys[8] = {"fx", "fy", "cx", "cy", "k1", "k2", "k3", "k4"};
-        kb[k] = member(q, keys[k])->as_double();
+    struct Lens {
+        double kb[8];   // fx fy cx cy k1..k4 at the export's width
+        double r_max;   // radius of theta_deg, pixels
+    };
+    std::vector<Lens> lens;
+    std::vector<JsonValue> intrs, Ts, ress;
+    const double th = opt.theta_deg * M_PI / 180, t2 = th * th;
+    for (const int i : lenses) {
+        const double s = width / member(v, "resolution")->arr.at(i).arr.at(0).as_double();
+        JsonValue intr = member(v, "intrinsics")->arr.at(i);
+        JsonValue& q = *member(intr, "intrinsics");
+        Lens l;
+        for (int k = 0; k < 8; k++) {
+            static const char* keys[8] = {"fx", "fy", "cx", "cy", "k1", "k2", "k3", "k4"};
+            l.kb[k] = member(q, keys[k])->as_double();
+        }
+        l.kb[0] *= s;
+        l.kb[1] *= s;
+        l.kb[2] = (l.kb[2] + 0.5) * s - 0.5;
+        l.kb[3] = (l.kb[3] + 0.5) * s - 0.5;
+        for (int k = 0; k < 4; k++) {
+            static const char* keys[4] = {"fx", "fy", "cx", "cy"};
+            *member(q, keys[k]) = number(l.kb[k]);
+        }
+        l.r_max = l.kb[0] * th * (1 + t2 * (l.kb[4] + t2 * (l.kb[5] + t2 * (l.kb[6] + t2 * l.kb[7]))));
+        lens.push_back(l);
+        intrs.push_back(intr);
+        Ts.push_back(member(v, "T_imu_cam")->arr.at(i));
+        JsonValue res;
+        res.type = JsonValue::Type::Array;
+        res.arr = {number(width), number(width)};
+        ress.push_back(res);
     }
-    *member(q, "fx") = number(kb[0] * s);
-    *member(q, "fy") = number(kb[1] * s);
-    *member(q, "cx") = number((kb[2] + 0.5) * s - 0.5);
-    *member(q, "cy") = number((kb[3] + 0.5) * s - 0.5);
-    member(v, "intrinsics")->arr = {intr};
-    const JsonValue T = member(v, "T_imu_cam")->arr.at(i);
-    member(v, "T_imu_cam")->arr = {T};
-    JsonValue res;
-    res.type = JsonValue::Type::Array;
-    res.arr = {number(width), number(width)};
-    member(v, "resolution")->arr = {res};
+    member(v, "intrinsics")->arr = intrs;
+    member(v, "T_imu_cam")->arr = Ts;
+    member(v, "resolution")->arr = ress;
     member(v, "vignette")->arr.clear();
     *member(v, "gyro_noise_std") = array3(kGyroNoise);
     *member(v, "accel_noise_std") = array3(kAccelNoise);
@@ -235,24 +258,24 @@ int m360_run_basalt(const M360BasaltOptions& opt, const M360Log& log) {
     writeJson(out / "calibration.json", cal);
 
     JsonValue conf = json_parse_file(opt.config);
-    *member(*member(conf, "value0"), "config.vio_enforce_realtime") = boolean(false);
-    *member(*member(conf, "value0"), "config.optical_flow_detection_grid_size") = number(40);
+    JsonValue& c = *member(conf, "value0");
+    *member(c, "config.vio_enforce_realtime") = boolean(false);
+    *member(c, "config.optical_flow_detection_grid_size") = number(40);
+    if (both) {
+        // Each lens finds its own corners; a lens lying on the ground (black) is left out meanwhile.
+        // Covered lenses measure below 0.02 (whole square, rim included), a dark but trackable
+        // scene from 0.06 (VID_20240320_184234_017); Basalt keeps the brightest lens in any case.
+        *member(c, "config.optical_flow_non_overlapping") = boolean(true);
+        *member(c, "config.optical_flow_min_mean") = number(0.04);
+    }
     writeJson(out / "config.json", conf);
 
     // Beyond theta the lens sees the other half of the sphere through its rim;
     // that is filled with a heavy blur behind a soft edge, so it makes no corners.
-    const double th = opt.theta_deg * M_PI / 180, t2 = th * th;
-    const double r_max = kb[0] * s * th * (1 + t2 * (kb[4] + t2 * (kb[5] + t2 * (kb[6] + t2 * kb[7]))));
-    const double cx = (kb[2] + 0.5) * s - 0.5, cy = (kb[3] + 0.5) * s - 0.5;
-    const auto rows = readCamCsv(vio / "euroc" / "mav0" / opt.lens / "data.csv");
-    std::ofstream csv0(out / "mav0" / "cam0" / "data.csv"), csv1(out / "mav0" / "cam1" / "data.csv");
-    csv0 << "#timestamp [ns],filename\n";
-    csv1 << "#timestamp [ns],filename\n";
-    long long done = 0;
-    for (const auto& [t, name] : rows) {
-        int w, h, c;
-        stbi_uc* g = stbi_load((vio / "euroc" / "mav0" / opt.lens / "data" / name).string().c_str(), &w, &h, &c, 1);
-        if (!g) continue;
+    auto mask = [&](const fs::path& png, const Lens& l, std::vector<uint8_t>& o, int& w, int& h) {
+        int ch;
+        stbi_uc* g = stbi_load(png.string().c_str(), &w, &h, &ch, 1);
+        if (!g) return false;
         // A box blur three times is close enough to the Gaussian of sigma 25 it stands for.
         std::vector<float> a(g, g + (size_t)w * h), b(a.size());
         for (int pass = 0; pass < 3; pass++) {
@@ -274,16 +297,37 @@ int m360_run_basalt(const M360BasaltOptions& opt, const M360Log& log) {
                 }
             }
         }
-        std::vector<uint8_t> o(a.size());
+        o.resize(a.size());
         for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++) {
-                const double d = std::hypot(x - cx, y - cy) - r_max;
+                const double d = std::hypot(x - l.kb[2], y - l.kb[3]) - l.r_max;
                 const double m = std::clamp(0.5 + d / 12.0, 0.0, 1.0);   // ~2 sigma of 6 px
                 o[y * w + x] = (uint8_t)std::lround(g[y * w + x] * (1 - m) + a[y * w + x] * m);
             }
         stbi_image_free(g);
-        for (const char* cam : {"cam0", "cam1"})
-            stbi_write_png((out / "mav0" / cam / "data" / name).string().c_str(), w, h, 1, o.data(), w);
+        return true;
+    };
+
+    // Basalt reads the names from cam0's list and the same names in every camera's
+    // folder. Both exports share the stamps (frame k at k / fps + t_shift); a frame
+    // missing in one lens is left out. With one lens, cam1 holds a copy that is not used.
+    const std::string src[2] = {"cam" + std::to_string(lenses[0]), "cam" + std::to_string(lenses.back())};
+    const auto rows = readCamCsv(vio / "euroc" / "mav0" / src[0] / "data.csv");
+    std::ofstream csv0(out / "mav0" / "cam0" / "data.csv"), csv1(out / "mav0" / "cam1" / "data.csv");
+    csv0 << "#timestamp [ns],filename\n";
+    csv1 << "#timestamp [ns],filename\n";
+    long long done = 0;
+    for (const auto& [t, name] : rows) {
+        std::vector<uint8_t> o[2];
+        int w = 0, h = 0;
+        bool ok = true;
+        for (size_t j = 0; j < lens.size() && ok; j++)
+            ok = mask(vio / "euroc" / "mav0" / src[j] / "data" / name, lens[j], o[j], w, h);
+        if (!ok) continue;
+        if (lens.size() == 1) o[1] = o[0];
+        for (int j = 0; j < 2; j++)
+            stbi_write_png((out / "mav0" / (j ? "cam1" : "cam0") / "data" / name).string().c_str(), w, h, 1,
+                           o[j].data(), w);
         csv0 << t + dt_ns << ',' << name << '\n';
         csv1 << t + dt_ns << ',' << name << '\n';
         if (++done % 1000 == 0) log(format(MM::masked, {done, (long long)rows.size()}));
@@ -390,7 +434,37 @@ int m360_stitch(const M360SdkOptions& opt, const M360Recording& rec,
         throw std::runtime_error(format(MM::err_no_sdk, {opt.sdk}));
     fs::create_directories(tmp);
     fs::create_directories(out / "images");
-    const int rc = run(m360_sdk_command(opt, rec, frames, fs::absolute(tmp).string()), [&](const std::string&) {});
+    // The SDK can hang on exit after writing every frame (seen for hours, waiting on a futex). Once all
+    // keyframes are on disk and none has changed for kSettle seconds, it is stopped and the frames are used.
+    constexpr int kSettle = 120;
+    std::atomic<bool> stop{false}, finished{false};
+    std::thread watchdog([&] {
+        while (!finished.load()) {
+            for (int i = 0; i < 50 && !finished.load(); ++i)
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            if (finished.load()) return;
+            std::error_code ec;
+            auto newest = fs::file_time_type::min();
+            bool all = true;
+            for (long long k : frames) {
+                const auto t = fs::last_write_time(tmp / (std::to_string(k) + ".png"), ec);
+                if (ec) { all = false; break; }
+                newest = std::max(newest, t);
+            }
+            if (all && fs::file_time_type::clock::now() - newest > std::chrono::seconds(kSettle)) {
+                stop = true;
+                return;
+            }
+        }
+    });
+    int rc = gui::run_process(m360_sdk_command(opt, rec, frames, fs::absolute(tmp).string()), "",
+                              [&](const std::string&) {}, stop);
+    finished = true;
+    watchdog.join();
+    if (stop.load()) {
+        log(format(MM::sdk_hung, {(long long)kSettle}));
+        rc = 0;
+    }
     if (rc) return rc;
     std::ofstream csv(out / "frames.csv", std::ios::trunc);
     csv << "k,name,t_pts\n";

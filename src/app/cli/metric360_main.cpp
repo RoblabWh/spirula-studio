@@ -52,6 +52,7 @@ void usage() {
     help_row("--time-add <s>", MM::opt_time_add.get());
     help_row("--basalt <dir>", MM::opt_basalt.get());
     help_row("--vio-launcher <cmd>", MM::opt_vio_launcher.get());
+    help_row("--vio-lens both|cam0|cam1", MM::opt_vio_lens.get());
     help_row("--insta360-sdk <dir>", MM::opt_sdk.get());
     help_row("--sdk-launcher <cmd>", MM::opt_sdk_launcher.get());
     help_row("--step-m <m>", MM::opt_step_m.get());
@@ -59,6 +60,8 @@ void usage() {
     help_row("--depth-model <id>", MM::opt_depth_model.get());
     help_row("--max-depth <m>", MM::opt_max_depth.get());
     help_row("--train", MM::opt_train.get());
+    help_row("--cap-max <n>", MM::opt_cap_max.get());
+    help_row("--num-iterations <n>", MM::opt_num_iterations.get());
     help_row("--redo", MM::opt_redo.get());
 }
 
@@ -87,9 +90,11 @@ int spirula_metric360_main(int argc, char** argv) {
     app::set_program_name(argc > 0 ? argv[0] : nullptr, "spirula metric360");
     std::string dataset, calib, trajectory, depth_model = "moge2-vitl", out;
     std::string basalt = (fs::path(spirula_home()) / "basalt").string(), vio_launcher, sdk, sdk_launcher;
+    std::string vio_lens = "both";
     double time_add = 10.0, max_depth = 20.0, step_m = 1.0, step_deg = 15.0;
     bool time_add_set = false;
     bool train = false, redo = false;
+    long long cap_max = 3000000, num_iterations = 0;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         auto next = [&]() -> std::string {
@@ -104,6 +109,7 @@ int spirula_metric360_main(int argc, char** argv) {
             else if (a == "--out") out = next();
             else if (a == "--basalt") basalt = next();
             else if (a == "--vio-launcher") vio_launcher = next();
+            else if (a == "--vio-lens") vio_lens = next();
             else if (a == "--insta360-sdk") sdk = next();
             else if (a == "--sdk-launcher") sdk_launcher = next();
             else if (a == "--step-m") step_m = std::stod(next());
@@ -111,6 +117,8 @@ int spirula_metric360_main(int argc, char** argv) {
             else if (a == "--depth-model") depth_model = next();
             else if (a == "--max-depth") max_depth = std::stod(next());
             else if (a == "--train") train = true;
+            else if (a == "--cap-max") cap_max = std::stoll(next());
+            else if (a == "--num-iterations") num_iterations = std::stoll(next());
             else if (a == "--redo") redo = true;
             else if (!a.empty() && a[0] == '-') { usage(); return 2; }
             else if (dataset.empty()) dataset = a;
@@ -119,6 +127,10 @@ int spirula_metric360_main(int argc, char** argv) {
             std::fprintf(stderr, "%s\n", e.what());
             return 2;
         }
+    }
+    if (vio_lens != "both" && vio_lens != "cam0" && vio_lens != "cam1") {
+        usage();
+        return 2;
     }
     if (dataset.empty()) {
         std::fprintf(stderr, "%s\n", MM::err_no_dataset.get());
@@ -174,6 +186,7 @@ int spirula_metric360_main(int argc, char** argv) {
                 o.basalt_vio = (fs::path(basalt) / "build" / "basalt_vio").string();
                 o.config = (fs::path(basalt) / "data" / "euroc_config.json").string();
                 o.launcher = vio_launcher;
+                o.lens = vio_lens;
                 return app::m360_run_basalt(o, say);
             });
             trajectory = (vio / "trajectory.txt").string();
@@ -245,11 +258,15 @@ int spirula_metric360_main(int argc, char** argv) {
     }
     if (!rc && train)
         rc = stage(MM::stage_train, ds / "outputs" / "metric360", [&] {
-            return child({"train", "360-camera", "--data", ds.string(), "--data-format",
-                          "nerfstudio", "--depth-supervision-weight", "0.05",
-                          "--input-depth-is-ray-depth", "1", "--cap-max", "3000000",
-                          "--output-dir-prefix", (ds / "outputs").string(), "--output-dir-name",
-                          "metric360", "--keep-viewer-alive", "0"});
+            std::vector<std::string> args{"train", "360-camera", "--data", ds.string(), "--data-format",
+                                          "nerfstudio", "--depth-supervision-weight", "0.05",
+                                          "--input-depth-is-ray-depth", "1", "--cap-max", std::to_string(cap_max),
+                                          "--output-dir-prefix", (ds / "outputs").string(), "--output-dir-name",
+                                          "metric360", "--keep-viewer-alive", "0"};
+            // 0: the preset's step count.
+            if (num_iterations > 0)
+                args.insert(args.end(), {"--num-iterations", std::to_string(num_iterations)});
+            return child(args);
         });
     if (!rc) say(format(MM::done, {ds.string()}));
     return rc;

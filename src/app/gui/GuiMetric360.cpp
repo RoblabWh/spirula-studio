@@ -65,6 +65,15 @@ void GuiApp::draw_metric360() {
     ImGui::SameLine();
     ui::Text(M::gui_vio_launcher);
     ui::help_on_hover(M::opt_vio_launcher);
+    ImGui::SetNextItemWidth(-ImGui::CalcTextSize(M::gui_vio_lens.get()).x - 10);
+    if (ui::BeginComboRaw("##m360lens", _m360_job.vio_lens.c_str())) {
+        for (const char* l : {"both", "cam0", "cam1"})
+            if (ui::SelectableRaw(l, _m360_job.vio_lens == l)) _m360_job.vio_lens = l;
+        ImGui::EndCombo();
+    }
+    ImGui::SameLine();
+    ui::Text(M::gui_vio_lens);
+    ui::help_on_hover(M::opt_vio_lens);
     path_row("##m360sdk", &_m360_job.sdk, M::gui_sdk, M::opt_sdk, PickAction::M360Sdk,
              FileDialog::Mode::Folder, {});
     ImGui::SetNextItemWidth(-ImGui::CalcTextSize(M::gui_sdk_launcher.get()).x - 10);

@@ -48,6 +48,7 @@ std::vector<std::string> metric360_args(const Metric360Job& job) {
     opt("--out", job.output);
     opt("--basalt", job.basalt);
     opt("--vio-launcher", job.vio_launcher);
+    opt("--vio-lens", job.vio_lens);
     opt("--insta360-sdk", job.sdk);
     opt("--sdk-launcher", job.sdk_launcher);
     a.insert(a.end(), {"--step-m", num(job.step_m), "--step-deg", num(job.step_deg)});

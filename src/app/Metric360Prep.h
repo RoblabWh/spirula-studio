@@ -29,12 +29,13 @@ void m360_export_euroc(const M360Recording& rec, const std::string& vio, int wid
                        const std::string& ffmpeg, const M360Log& log,
                        const std::atomic<bool>* cancel = nullptr);
 
-// Basalt VIO on one lens (mono: two back-to-back lenses share no stereo view),
+// Basalt VIO on both lenses as two cameras without a shared view (needs the
+// patched Basalt: optical_flow_non_overlapping), or on one lens alone (mono);
 // pre-masked beyond `theta_deg`, stamps moved by the calibration's time offset.
 struct M360BasaltOptions {
     std::string vio;           // the export above
     std::string calibration;   // Basalt calibration.json of the camera
-    std::string lens = "cam0";
+    std::string lens = "both";   // "both", "cam0" (lens 10) or "cam1" (lens 00)
     double theta_deg = 70;
     std::string basalt_vio = "basalt_vio";   // the executable, as the launcher sees it
     std::string launcher;      // prefix, e.g. "distrobox enter ros2-22-04 --"; empty = direct
