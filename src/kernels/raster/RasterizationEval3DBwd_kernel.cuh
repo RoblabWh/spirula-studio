@@ -26,6 +26,7 @@ namespace SlangProjectionUtils {
 #endif
 
 #include "core/CameraDistortion.cuh"
+#include "core/RollingShutter.cuh"
 
 #include <core/Common.cuh>
 #include "core/AabbQuant.cuh"
@@ -140,6 +141,14 @@ __global__ void rasterize_to_pixels_bwd_kernel(
     float3 t = { viewmats[3], viewmats[7], viewmats[11] };
     float fx = intrin.x, fy = intrin.y, cx = intrin.z, cy = intrin.w;
     CameraDistortionCoeffsT<distortion> dist_coeffs = dist_coeffs_buffer.load<distortion>(image_id);
+    // Rolling shutter: ray origins vary per row (or column), one slot per line of the tile.
+    const float* rs = dist_coeffs_buffer.rolling_shutter(image_id);
+    RollingShutterRow rsr{};
+    if (rs != nullptr) rsr = rs_load_row(rs);
+    const bool rs_by_row = rsr.type == (int)RollingShutterType::TopToBottom ||
+                           rsr.type == (int)RollingShutterType::BottomToTop;
+    constexpr uint RS_LINES = TILE_SIZE_DX > TILE_SIZE_DY ? TILE_SIZE_DX : TILE_SIZE_DY;
+    __shared__ float3 rs_ray_o[RS_LINES];
 #endif
 
     constexpr uint BLOCK_SIZE = TILE_SIZE_DX * TILE_SIZE_DY;
@@ -211,7 +220,15 @@ __global__ void rasterize_to_pixels_bwd_kernel(
             (int)camera_model, dist_coeffs,
             &raydir
         );
-        float3 ray_d = SlangProjectionUtils::transform_ray_d(R, raydir);  // mul(raydir, R);
+        float3x3 Rp = R; float3 tp = t;
+        if (rs != nullptr) {
+            rs_pose_at(rsr, rs_frame_time(rsr.type, pix_x, pix_y, image_width, image_height),
+                       R, t, Rp, tp);
+            const uint lx = pix_id_local % TILE_SIZE_DX, ly = pix_id_local / TILE_SIZE_DX;
+            if (rs_by_row ? lx == 0 : ly == 0)
+                rs_ray_o[rs_by_row ? ly : lx] = SlangProjectionUtils::transform_ray_o(Rp, tp);
+        }
+        float3 ray_d = SlangProjectionUtils::transform_ray_d(Rp, raydir);  // mul(raydir, R);
         shared_ray_d_pix_bin_final[pix_id_local] =
             {ray_d.x, ray_d.y, ray_d.z, __int_as_float(bin_final)};
     #else
@@ -424,7 +441,9 @@ __global__ void rasterize_to_pixels_bwd_kernel(
             // evaluate alpha and early skip
         #if IS_EVAL3D
             float3 ray_d = {ray_d_pix_bin_final.x, ray_d_pix_bin_final.y, ray_d_pix_bin_final.z};
-            float alpha = splat.evaluate_alpha(ray_o, ray_d);
+            const float3 ro = rs == nullptr ? ray_o :
+                rs_ray_o[rs_by_row ? pix_id / TILE_SIZE_DX : pix_id % TILE_SIZE_DX];
+            float alpha = splat.evaluate_alpha(ro, ray_d);
             if (alpha <= ALPHA_THRESHOLD || dot(ray_d, ray_d) == 0.0f)
                 continue;
         #else
@@ -434,7 +453,7 @@ __global__ void rasterize_to_pixels_bwd_kernel(
         #endif
 
         #if IS_EVAL3D
-            RenderOutput color = splat.evaluate_color(ray_o, ray_d);
+            RenderOutput color = splat.evaluate_color(ro, ray_d);
             if (color.depth <= 0.0f)
                 continue;
         #else
@@ -556,8 +575,8 @@ __global__ void rasterize_to_pixels_bwd_kernel(
         #endif
             {
             #if IS_EVAL3D
-                splat.evaluate_alpha_vjp(ray_o, ray_d, v_alpha, v_splat, v_ray_o_alpha, v_ray_d_alpha);
-                splat.evaluate_color_vjp(ray_o, ray_d, v_color, v_splat, v_ray_o_color, v_ray_d_color);
+                splat.evaluate_alpha_vjp(ro, ray_d, v_alpha, v_splat, v_ray_o_alpha, v_ray_d_alpha);
+                splat.evaluate_color_vjp(ro, ray_d, v_color, v_splat, v_ray_o_color, v_ray_d_color);
             #else
                 splat.evaluate_alpha_vjp(px, py, v_alpha, v_splat);
                 splat.evaluate_color_vjp(px, py, v_color, v_splat);

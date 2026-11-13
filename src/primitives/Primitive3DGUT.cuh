@@ -14,6 +14,7 @@ namespace SlangHarmonics {
 
 #include "primitives/PrimitiveBase3DGS.cuh"
 #include "primitives/PrimitiveProjection.cuh"
+#include "core/RollingShutter.cuh"
 
 template<int sh_degree>
 struct Vanilla3DGUT : public _BasePrimitive3DGUT<sh_degree> {
@@ -67,6 +68,30 @@ struct Vanilla3DGUT : public _BasePrimitive3DGUT<sh_degree> {
                 cam.width, cam.height,
                 &aabb, &sorting_depth, &radius, &xy, &depth, &proj.scale, &proj.opacity
             );
+            // Rolling shutter: only the footprint culling sees the endpoints; the
+            // rasterizer evaluates every pixel at its own pose.
+            if (cam.rs != nullptr) {
+                const RollingShutterRow rsr = rs_load_row(cam.rs);
+                RsFootprint fp[3];
+                float sd[3] = {sorting_depth, 0.f, 0.f}, rad[3] = {radius, 0.f, 0.f};
+                fp[0] = {aabb, proj.scale, proj.opacity};
+                for (int k = 0; k < 2; k++) {
+                    float3x3 Rk; float3 tk;
+                    rs_endpoint_pose(rsr, k, cam.R, cam.t, Rk, tk);
+                    float2 xy_k; float depth_k;
+                    Slang3DGSProj<camera_model, distortion>::fwd_3d(
+                        false,
+                        this->mean, this->quat, this->scale, this->opacity,
+                        Rk, tk, cam.fx, cam.fy, cam.cx, cam.cy,
+                        cam.dist_coeffs.v,
+                        cam.width, cam.height,
+                        &fp[k + 1].aabb, &sd[k + 1], &rad[k + 1], &xy_k, &depth_k,
+                        &fp[k + 1].conic, &fp[k + 1].opacity
+                    );
+                }
+                const int ref = rs_merge_footprints(fp, aabb, proj.scale, proj.opacity);
+                if (ref > 0) { sorting_depth = sd[ref]; radius = rad[ref]; }
+            }
             if (aabb.z > aabb.x && aabb.w > aabb.y) {
                 if constexpr (VALUE_BITS == 32) {
                     if constexpr (sh_degree == 0) proj.rgb = SlangHarmonics::sh0_to_color
