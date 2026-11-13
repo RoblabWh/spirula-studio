@@ -243,6 +243,13 @@ int spirula_metric360_main(int argc, char** argv) {
             return 1;
         }
     };
+    // Basalt's stamps carry the export's 10 s shift and the camera time offset, also with --trajectory.
+    if (!time_add_set && !calib.empty()) try {
+        time_add = 10.0 + app::m360_read_basalt(calib).cam_time_offset;
+    } catch (const std::exception& e) {
+        say(format(MM::failed, {calib, e.what()}));
+        return 2;
+    }
     int rc = 0;
     if (from_insv) {
         const std::string ffmpeg = "ffmpeg";
@@ -272,8 +279,6 @@ int spirula_metric360_main(int argc, char** argv) {
                 return app::m360_run_basalt(o, say);
             });
             trajectory = (vio / "trajectory.txt").string();
-            // Basalt's stamps carry the export's shift and the camera time offset.
-            if (!time_add_set) time_add = 10.0 + app::m360_read_basalt(calib).cam_time_offset;
         }
         if (fisheye) {
             if (!rc) rc = run_fisheye(rec, ds, vio, calib, trajectory, time_add, step_m, step_deg,

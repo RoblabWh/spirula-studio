@@ -8,7 +8,7 @@ metres. Both modes share the first two stages:
    grey, frame k at `k / fps + 10 s`, and the IMU from the `_00_` file's trailer.
 2. **Basalt VIO** (`vio/trajectory.txt`, TUM, IMU in world, z up), run through
    `--basalt` / `--vio-launcher`; or `--trajectory` to use an existing one.
-   Its stamps are `PTS + 10 s + cam_time_offset` (`--time-add`).
+   Its stamps are `PTS + 10 s + cam_time_offset` (`--time-add`, also the default with `--trajectory`).
 
 cam0 is the `_10_` file (looks along IMU +x), cam1 the `_00_` file.
 

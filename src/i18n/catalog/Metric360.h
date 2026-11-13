@@ -34,7 +34,7 @@ SS_MSG_EN(stage_vio, "visual-inertial odometry (Basalt)");
 SS_MSG_EN(stage_stitch, "keyframes stitched to equirect (Insta360 MediaSDK)");
 SS_MSG_EN(opt_calib, "Basalt calibration.json of the camera (lens poses in the IMU frame)");
 SS_MSG_EN(opt_trajectory, "TUM trajectory of the IMU (t x y z qx qy qz qw), metres, z up");
-SS_MSG_EN(opt_time_add, "Seconds the trajectory's stamps are ahead of the video's PTS");
+SS_MSG_EN(opt_time_add, "Seconds the trajectory's stamps are ahead of the video's PTS (default: 10 + the calibration's cam_time_offset)");
 SS_MSG_EN(opt_depth_model, "Monocular depth model for the seed");
 SS_MSG_EN(opt_max_depth, "Farthest depth taken into the seed, metres");
 SS_MSG_EN(opt_train, "Train the splat when the dataset is ready (fisheye: 3DGUT on the COLMAP "
