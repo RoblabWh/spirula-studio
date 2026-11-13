@@ -60,6 +60,7 @@ constexpr const char* kToolEncode = "encode";
 constexpr const char* kToolE57 = "e57";
 constexpr const char* kToolLidar = "lidar";
 constexpr const char* kToolPartition = "partition";
+constexpr const char* kToolMetric360 = "metric360";
 
 }  // namespace app
 
@@ -71,6 +72,7 @@ int spirula_mesh_main(int argc, char** argv);
 #endif
 #ifdef SS_TOOL_SFM
 int spirula_sfm_main(int argc, char** argv);
+int spirula_metric360_main(int argc, char** argv);
 #endif
 #ifdef SS_TOOL_SAM
 int spirula_sam_main(int argc, char** argv);

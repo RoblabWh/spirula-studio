@@ -24,6 +24,7 @@
 #include "sfm/map/Assemble.h"
 #include "sfm/map/Mapper.h"
 #include "sfm/map/SensorPriors.h"
+#include "sfm/map/TrajectoryPriors.h"
 #include "sfm/map/MetricGauge.h"
 
 #include <atomic>
@@ -162,8 +163,11 @@ struct VerifyCalibration {
     // Where the images are, for their EXIF GPS when no telemetry covers them.
     std::string image_dir;
     std::unique_ptr<ExifGpsPriors> exif_priors;
-    // The source mapping and GPS pairing use: the telemetry's, else the EXIF's.
+    // --init-poses: bound to the image order by matching, which pairs by it.
+    TrajectoryPriors* trajectory = nullptr;
+    // The source mapping and GPS pairing use: the trajectory, the telemetry's, else the EXIF's.
     PriorSource* positionPriors() const {
+        if (trajectory) return trajectory;
         if (priors) return priors.get();
         return exif_priors.get();
     }

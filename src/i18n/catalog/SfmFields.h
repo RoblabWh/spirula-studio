@@ -3791,6 +3791,26 @@ SS_MSG(quiet_help,
     RU("Печатать только строки результата, без прогресса по стадиям"),
     TR("Yalnızca sonuç satırlarını yazdır, aşama aşama ilerlemeyi değil"));
 
+SS_MSG_EN(init_poses_help,
+          "Skip mapping: place every image at the pose in this file (`name qw qx qy qz tx ty "
+          "tz` per line, world to camera, metres, z up), triangulate, and refine holding "
+          "neighbouring poses to their odometry steps; the frame and scale are kept");
+SS_MSG_EN(init_poses_tolerance_help,
+          "How much looser than usual the first triangulation from --init-poses is, for "
+          "odometry drift that the refinement then removes");
+SS_MSG_EN(init_poses_sigma_rot_help,
+          "--init-poses: 1-sigma of the relative rotation between neighbouring images, "
+          "degrees");
+SS_MSG_EN(init_poses_sigma_trans_help,
+          "--init-poses: 1-sigma of the step between neighbouring images, metres");
+SS_MSG_EN(init_poses_sigma_trans_rel_help,
+          "--init-poses: added to that sigma per metre of the step");
+SS_MSG_EN(init_poses_pair_radius_help,
+          "--init-poses: also match each image with those its given pose puts this close, "
+          "metres, which is how a path that comes back closes its loop; 0 = off");
+SS_MSG_EN(init_poses_sigma_up_help,
+          "--init-poses: 1-sigma of each image's up direction, degrees; 0 leaves the tilt free");
+
 SS_MSG(metric_positions_help,
     EN("Write the model in the metric frame of these camera positions (one "
        "`image_name X Y Z` per line, metres); a failed fit is reported and the model is "

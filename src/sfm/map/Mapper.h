@@ -847,6 +847,21 @@ public:
         return snapshotModel();
     }
 
+    // Every image of `m` at its given pose and no structure yet (--init-poses):
+    // triangulate everything at `err_scale` times the usual tolerance, since the
+    // poses carry odometry drift, then the final refinement with the priors.
+    Reconstruction refineFromPoses(const Reconstruction& m, double err_scale) {
+        ensureSetup();
+        resetModel();
+        adopt(m);
+        const ModelIndex mi = indexModel();
+        for (const auto& kv : rec_.images)
+            if (kv.second.registered) triangulateForImageAt(mi, kv.first, err_scale);
+        rebuildScores();
+        globalRefine(true);
+        return snapshotModel();
+    }
+
     // The same, in place, for a caller that is asking a question rather than
     // producing an answer: false means the solve did not fit the device and
     // `m` is untouched. A single model's bundle adjustment cannot be split the
@@ -2658,7 +2673,8 @@ private:
                     (kv.second.name.size() > want.size() && kv.second.name[want.size()] != '.'))
                     name_mismatch++;
             }
-            if (kv.second.points2D.size() != it->second.points2D.size()) {
+            if (!kv.second.points2D.empty() &&
+                kv.second.points2D.size() != it->second.points2D.size()) {
                 count_mismatch++;
                 reindexed.insert(kv.first);
             }

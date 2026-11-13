@@ -43,6 +43,7 @@
 #include "i18n/catalog/Edit.h"
 #include "i18n/catalog/Gui.h"
 #include "i18n/catalog/Log.h"
+#include "i18n/catalog/Metric360.h"
 #include "i18n/catalog/MaskEdit.h"
 #include "i18n/catalog/Partition.h"
 #include "i18n/catalog/Render.h"
@@ -99,6 +100,7 @@ namespace tmsg = spirula::i18n::msg::train;
 namespace rmsg = spirula::i18n::msg::render;
 namespace mmsg = spirula::i18n::msg::maskedit;
 namespace svmsg = spirula::i18n::msg::preview;
+namespace m360msg = spirula::i18n::msg::metric360;
 using spirula::i18n::Msg;
 using spirula::format_duration;
 
@@ -436,6 +438,11 @@ void GuiApp::load_settings() {
         else if (k == "sfm_engine") _engine = v == "colmap" ? Engine::Colmap
                                                             : Engine::BuiltIn;
         else if (k == "batch_command") _batch_cmd = unescape_setting(v);
+        else if (k == "m360_calib") _m360_job.calibration = unescape_setting(v);
+        else if (k == "m360_basalt") _m360_job.basalt = unescape_setting(v);
+        else if (k == "m360_vio_launcher") _m360_job.vio_launcher = unescape_setting(v);
+        else if (k == "m360_sdk") _m360_job.sdk = unescape_setting(v);
+        else if (k == "m360_sdk_launcher") _m360_job.sdk_launcher = unescape_setting(v);
         // accepted_license= is read from the file on demand (license_accepted).
         else if (k == "lang" && !v.empty()) saved_lang = v;
         else if (k == "ui_scale") _scale.set_user(std::clamp((float)atof(v.c_str()),
@@ -489,6 +496,11 @@ void GuiApp::save_settings() {
     std::fprintf(f, "sfm_engine=%s\n",
                  _engine == Engine::Colmap ? "colmap" : "builtin");
     std::fprintf(f, "batch_command=%s\n", escape_setting(_batch_cmd).c_str());
+    std::fprintf(f, "m360_calib=%s\n", escape_setting(_m360_job.calibration).c_str());
+    std::fprintf(f, "m360_basalt=%s\n", escape_setting(_m360_job.basalt).c_str());
+    std::fprintf(f, "m360_vio_launcher=%s\n", escape_setting(_m360_job.vio_launcher).c_str());
+    std::fprintf(f, "m360_sdk=%s\n", escape_setting(_m360_job.sdk).c_str());
+    std::fprintf(f, "m360_sdk_launcher=%s\n", escape_setting(_m360_job.sdk_launcher).c_str());
     std::fprintf(f, "lang=%s\n", spirula::i18n::code(spirula::i18n::current()));
     std::fprintf(f, "ui_scale=%.3f\n", _scale.user());
     std::fprintf(f, "panel_w=%.1f\n", _panel_w);
@@ -821,6 +833,7 @@ void GuiApp::append_logs() {
     }
     for (auto& s : _compare.drain_log()) log(s);
     for (auto& s : _mesh.drain_log()) log(s);
+    for (auto& s : _m360.drain_log()) log(s);
     poll_batch_command();
     for (auto& s : _download.drain_log()) log(s);
     for (auto& s : _font_download.drain_log()) log(s);
@@ -2807,6 +2820,11 @@ const char* GuiApp::dir_key(PickAction a, FileDialog::Mode m) {
         case PickAction::SourceLut:         return "lut";
         case PickAction::SeedPointcloud:    return "seed_pointcloud";
         case PickAction::LidarSource:       return "lidar";
+        case PickAction::M360Recording:     return "video";
+        case PickAction::M360Calib:         return "m360.calib";
+        case PickAction::M360Output:        return "output";
+        case PickAction::M360Sdk:
+        case PickAction::M360Basalt:        return "m360.tools";
         case PickAction::ResumeRun:         return "train.resume";   // shared with the field's own picker
         case PickAction::RenderProjectSave:
         case PickAction::RenderProjectOpen: return "render_project";
@@ -2924,6 +2942,11 @@ void GuiApp::handle_dialog_result(const std::vector<std::string>& paths) {
         case PickAction::MeshSource:
             set_mesh_source(path);
             break;
+        case PickAction::M360Recording: _m360_job.recording = path; break;
+        case PickAction::M360Calib:     _m360_job.calibration = path; break;
+        case PickAction::M360Output:    _m360_job.output = path; break;
+        case PickAction::M360Sdk:       _m360_job.sdk = path; break;
+        case PickAction::M360Basalt:    _m360_job.basalt = path; break;
         case PickAction::SeedPointcloud:
             _cfg.seed_pointcloud = path;
             _cfg_ui.touched.insert("seed_pointcloud");
@@ -3114,7 +3137,7 @@ std::string GuiApp::state_json() {
     };
     // Index order is the declaration order of Screen and TrainRunner::Phase.
     static const char* kScreens[] = {"home", "new_dataset", "train", "viewer",
-                                     "batch", "mesh"};
+                                     "batch", "mesh", "metric360"};
     static const char* kPhases[] = {"idle", "loading", "ready", "load_error",
                                     "preparing", "training", "evaluating", "done",
                                     "train_error"};
@@ -3332,6 +3355,7 @@ void GuiApp::frame() {
         case Screen::Viewer: draw_viewer(); break;
         case Screen::Batch:  draw_batch();  break;
         case Screen::Mesh:   draw_mesh();   break;
+        case Screen::Metric360: draw_metric360(); break;
     }
     if (_roi_editor.is_open()) _roi_editor.draw();
 
@@ -3774,6 +3798,9 @@ void GuiApp::draw_home() {
     if (ui::Button(msg::home_make_mesh, ImVec2(-1, bh))) _screen = Screen::Mesh;
     ui::help_on_hover(msg::home_make_mesh_help);
 
+    if (ui::Button(m360msg::gui_home, ImVec2(-1, bh))) _screen = Screen::Metric360;
+    ui::help_on_hover(m360msg::gui_home_help);
+
     if (ui::Button(msg::home_batch, ImVec2(-1, bh))) _screen = Screen::Batch;
     ui::help_on_hover(msg::home_batch_help);
 
@@ -4026,7 +4053,7 @@ bool GuiApp::dataset_busy() const {
 }
 bool GuiApp::native_work_busy() const {
     const TrainRunner::Phase phase = _runner.phase();
-    return _mesh.busy() || dataset_busy() ||
+    return _mesh.busy() || _m360.busy() || dataset_busy() ||
            phase == TrainRunner::Phase::Loading ||
            phase == TrainRunner::Phase::Preparing ||
            phase == TrainRunner::Phase::Training ||

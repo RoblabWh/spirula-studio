@@ -387,6 +387,8 @@ SS_MSG(run_too_few_images,
     RU("Удалось прочитать только изображений: {0}, а нужно не менее 2."),
     TR("Yalnızca {0} görüntü okunabildi; en az 2 gerekiyor."));
 
+SS_MSG_EN(run_init_poses_bad, "--init-poses {0}: {1}");
+
 SS_MSG(run_not_a_directory,
     EN("{0} is not a directory."),
     JA("{0} はディレクトリではありません。"),

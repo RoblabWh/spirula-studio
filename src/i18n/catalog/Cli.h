@@ -131,6 +131,7 @@ SS_MSG(tool_lidar,
     TR("bir yeniden oluşturmayı lazer taramasıyla (E57, LAS, PLY) hizala ve "
        "geometrisini ekle"));
 
+SS_MSG_EN(tool_metric360, "a metric 360 dataset from a drone flight and its trajectory");
 SS_MSG(tool_e57,
     EN("make a training dataset from an E57 laser scan"),
     JA("E57 レーザースキャンから学習用データセットを作る"),

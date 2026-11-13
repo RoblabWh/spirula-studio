@@ -18,6 +18,7 @@
 #include <chrono>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <map>
 #include <memory>
@@ -50,6 +51,7 @@
 #include "sfm/feature/Matcher.h"
 #include "sfm/feature/PairSelection.h"
 #include "sfm/feature/Pairing.h"
+#include "sfm/map/TrajectoryPriors.h"
 #include "sfm/feature/RigPairs.h"
 #include "sfm/feature/GpsPairs.h"
 #include "sfm/feature/Sift.h"
@@ -1930,6 +1932,11 @@ int matchFeatureDir(const std::string& featdir, const SfmConfig& cfg, PairMode m
             calib->exif_priors = makeExifGpsPriors(cfg, calib->image_dir, db, calib->cameras, verbose);
     }
     TelemetryPriors* priors = calib ? calib->priors.get() : nullptr;
+    if (calib && calib->trajectory) {
+        std::vector<std::string> stems(n_images);
+        for (size_t i = 0; i < n_images; i++) stems[i] = fs::path(image_names[i]).replace_extension().string();
+        calib->trajectory->bind(stems);
+    }
     const PriorSource* placed = calib ? calib->positionPriors() : nullptr;
 
     std::vector<std::pair<uint32_t, uint32_t>> pairs;
@@ -2031,17 +2038,19 @@ int matchFeatureDir(const std::string& featdir, const SfmConfig& cfg, PairMode m
     }
 #endif
     // Images the GPS puts near each other, whatever the shortlist thought.
-    if (placed && cfg.sensor_pairs && !reused_pairs) {
+    const bool by_trajectory = calib && calib->trajectory && cfg.init_poses_pair_radius > 0;
+    if (placed && (cfg.sensor_pairs || by_trajectory) && !reused_pairs) {
         size_t positioned = 0;
+        const double radius = by_trajectory ? cfg.init_poses_pair_radius : cfg.sensor_pair_radius;
         const std::vector<std::pair<uint32_t, uint32_t>> nearby = gpsProximityPairs(
-            *placed, (uint32_t)n_images, cfg.sensor_pair_radius, 20, &positioned);
+            *placed, (uint32_t)n_images, radius, 20, &positioned);
         const size_t before = pairs.size();
         pairs.insert(pairs.end(), nearby.begin(), nearby.end());
         std::sort(pairs.begin(), pairs.end());
         pairs.erase(std::unique(pairs.begin(), pairs.end()), pairs.end());
         if (positioned && verbose)
             L::err(Tag::Match, M::sensor_gps_pairs_added,
-                   {(long long)(pairs.size() - before), L::num(cfg.sensor_pair_radius, 0),
+                   {(long long)(pairs.size() - before), L::num(radius, 1),
                     (long long)positioned});
     }
     if (res && !reused_pairs) resume::writePairs(res->dir / "pairs.bin", res->signature, pairs);
@@ -2359,6 +2368,58 @@ int matchFeatureDir(const std::string& featdir, const SfmConfig& cfg, PairMode m
 // `auto`
 // ---------------------------------------------------------------------------
 
+// --init-poses: `name qw qx qy qz tx ty tz` per line (world -> camera), keyed by
+// stem; matching binds it to the run's image order.
+static std::unique_ptr<TrajectoryPriors> loadInitPoses(const SfmConfig& cfg, std::string& err) {
+    std::ifstream f(cfg.init_poses);
+    if (!f) {
+        err = "cannot open";
+        return nullptr;
+    }
+    std::map<std::string, Pose> byStem;
+    std::string line;
+    while (std::getline(f, line)) {
+        if (line.empty() || line[0] == '#') continue;
+        std::istringstream ss(line);
+        std::string name;
+        Quat q;
+        Vec3 t;
+        if (!(ss >> name >> q[0] >> q[1] >> q[2] >> q[3] >> t.x >> t.y >> t.z)) continue;
+        byStem[fs::path(name).replace_extension().string()] = {quaternionToRotation(q), t};
+    }
+    if (byStem.size() < 2) {
+        err = std::to_string(byStem.size()) + " poses read";
+        return nullptr;
+    }
+    TrajectoryPriorOptions o;
+    o.sigma_rot = cfg.init_poses_sigma_rot * M_PI / 180.0;
+    o.sigma_trans = cfg.init_poses_sigma_trans;
+    o.sigma_trans_rel = cfg.init_poses_sigma_trans_rel;
+    o.sigma_up = cfg.init_poses_sigma_up * M_PI / 180.0;
+    o.neighbours = std::max(1, cfg.overlap);
+    return std::make_unique<TrajectoryPriors>(std::move(byStem), o);
+}
+
+// The images the bound trajectory poses, registered at those poses.
+static Reconstruction initPoseModel(TrajectoryPriors& tp, const MatchesDatabase& db) {
+    std::vector<std::string> stems(db.images.size());
+    for (size_t i = 0; i < db.images.size(); i++)
+        stems[i] = fs::path(db.images[i].name).replace_extension().string();
+    tp.bind(stems);
+    Reconstruction given;
+    for (uint32_t i = 0; i < db.images.size(); i++) {
+        if (!tp.has(i)) continue;
+        Image im;
+        im.id = i;
+        im.camera_id = i < db.camera_ids.size() ? db.camera_ids[i] : 1;
+        im.name = db.images[i].name;
+        im.pose = tp.pose(i);
+        im.registered = true;
+        given.images.emplace(i, im);
+    }
+    return given;
+}
+
 AutoResult run_auto(SfmConfig& cfg, const AutoInputs& in) {
     AutoResult r;
     std::string _imagedir = in.image_dir;
@@ -2483,7 +2544,18 @@ AutoResult run_auto(SfmConfig& cfg, const AutoInputs& in) {
     std::vector<FeatureSet> feats;
     MatchesDatabase db;
     MatchStats mstats;
+    std::unique_ptr<TrajectoryPriors> traj;
+    if (!cfg.init_poses.empty()) {
+        std::string err;
+        traj = loadInitPoses(cfg, err);
+        if (!traj) {
+            L::fail(Tag::Map, M::run_init_poses_bad, {cfg.init_poses, err});
+            r.exit_code = 2;
+            return r;
+        }
+    }
     VerifyCalibration calib;
+    calib.trajectory = traj.get();
     calib.setup = cfg.camera;
     calib.image_dir = _imagedir;
     const SensorCaptures sensors = loadSensorCaptures(cfg, verbose);
@@ -2634,12 +2706,19 @@ AutoResult run_auto(SfmConfig& cfg, const AutoInputs& in) {
         return r;
     }
     PriorSource* mapped = cfg.sensor_map ? calib.positionPriors() : nullptr;
+    Reconstruction given;
+    if (traj) {
+        given = initPoseModel(*traj, db);
+        mapped = traj.get();
+    }
     Mapper mapper(db, feats, mapopt, cs.ids, &rigs, &seqs, mapped);
     AssembleStats ast;
-    std::vector<Reconstruction> models = runMapper(mapper, db, feats, cfg, ast);
+    std::vector<Reconstruction> models =
+        traj ? std::vector<Reconstruction>{mapper.refineFromPoses(given, cfg.init_poses_tolerance)}
+             : runMapper(mapper, db, feats, cfg, ast);
     double t_map = now() - t0;
 
-    {
+    if (!traj) {
         // A global solve per model, and up to two more passes over them: minutes
         // on a large capture, with the last image long since placed.
         events::stage_begin(Stage::Refine);
@@ -2652,7 +2731,15 @@ AutoResult run_auto(SfmConfig& cfg, const AutoInputs& in) {
 
     resolveImageNames(models, _imagedir);
     std::vector<ModelGauge> gauge;
-    const bool auto_metric = fixGauge(models, cfg, _imagedir, verbose, gauge, &sensors, mapped);
+    bool auto_metric = true;
+    if (traj) {
+        ModelGauge g;
+        g.oriented = g.metric = true;
+        g.up = g.scale = "odometry";
+        gauge.assign(models.size(), g);
+    } else {
+        auto_metric = fixGauge(models, cfg, _imagedir, verbose, gauge, &sensors, mapped);
+    }
     recolorPoints(models, cfg);
     // The gauge is what a screen was missing: every snapshot before this one is
     // in the seed pair's frame, so a run watched to the end left a tilted model

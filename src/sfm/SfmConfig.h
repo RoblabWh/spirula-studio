@@ -174,6 +174,16 @@ struct SfmConfig {
     // Instead: fix the gauge from an outside measurement in metres, so the
     // model is written metric (map/MetricGauge.h, D74).
     std::string metric_positions;       // one `image_name X Y Z` per line
+    // Instead of mapping: every image at a given pose, `name qw qx qy qz tx ty tz`
+    // (world -> camera, metres, z up) per line, held to its neighbours by
+    // map/TrajectoryPriors.h and refined; the frame is written as given.
+    std::string init_poses;
+    double init_poses_tolerance = 8.0;  // x the triangulation tolerance: odometry drifts
+    double init_poses_sigma_rot = 0.3;  // degrees per step
+    double init_poses_sigma_trans = 0.02;
+    double init_poses_sigma_trans_rel = 0.05;
+    double init_poses_sigma_up = 0.5;   // degrees; 0 = no gravity factors
+    double init_poses_pair_radius = 3.0;  // metres: images also matched to those this close
     // The GPS a capture carries: "none", "horizontal" (latitude and longitude,
     // tilt left to the cameras), "full" (altitude as well), or "auto", which
     // resolves per capture before anything reads it (applyMetricGpsAuto).
@@ -474,6 +484,19 @@ struct SfmConfig {
       "ground|cameras", level)                                                                     \
     F(metric_positions, "metric-positions", CMD_AUTO | CMD_MAP | CMD_MERGE, Tier::Advanced,        \
       "mapper", 0, 0, "", metric_positions)                                                        \
+    F(init_poses, "init-poses", CMD_AUTO, Tier::Advanced, "mapper", 0, 0, "", init_poses)          \
+    F(init_poses_tolerance, "init-poses-tolerance", CMD_AUTO, Tier::Advanced, "mapper", 1, 100,    \
+      "", init_poses_tolerance)                                                                    \
+    F(init_poses_sigma_rot, "init-poses-sigma-rot", CMD_AUTO, Tier::Advanced, "mapper", 0.001, 90, \
+      "", init_poses_sigma_rot)                                                                    \
+    F(init_poses_sigma_trans, "init-poses-sigma-trans", CMD_AUTO, Tier::Advanced, "mapper",        \
+      0.0001, 100, "", init_poses_sigma_trans)                                                     \
+    F(init_poses_sigma_trans_rel, "init-poses-sigma-trans-rel", CMD_AUTO, Tier::Advanced,          \
+      "mapper", 0, 10, "", init_poses_sigma_trans_rel)                                             \
+    F(init_poses_sigma_up, "init-poses-sigma-up", CMD_AUTO, Tier::Advanced, "mapper", 0, 90, "",   \
+      init_poses_sigma_up)                                                                         \
+    F(init_poses_pair_radius, "init-poses-pair-radius", CMD_AUTO, Tier::Advanced, "mapper", 0,     \
+      1000, "", init_poses_pair_radius)                                                            \
     F(metric_gps, "metric-gps", CMD_AUTO | CMD_MAP | CMD_MERGE, Tier::Advanced, "mapper", 0, 0,    \
       "auto|none|horizontal|full", metric_gps)                                                          \
     F(exif_attitude, "exif-attitude", CMD_AUTO | CMD_MAP | CMD_MERGE, Tier::Advanced, "mapper", 0, \

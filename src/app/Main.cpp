@@ -75,6 +75,7 @@ const std::vector<Tool>& tools() {
 #endif
 #ifdef SS_TOOL_SFM
         {app::kToolSfm, &cmsg::tool_sfm, spirula_sfm_main},
+        {app::kToolMetric360, &cmsg::tool_metric360, spirula_metric360_main},
 #endif
 #ifdef SS_TOOL_TRAIN
         {app::kToolTrain, &cmsg::tool_train, spirula_train_main},

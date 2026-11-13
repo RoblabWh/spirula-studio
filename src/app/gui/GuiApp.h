@@ -28,6 +28,7 @@
 #include "app/gui/Layout.h"
 #include "app/gui/LidarStep.h"
 #include "app/gui/MeshRunner.h"
+#include "app/gui/Metric360Runner.h"
 #include "app/gui/ModelCache.h"
 #include "app/gui/RecentList.h"
 #include "app/gui/Screenshot.h"
@@ -117,7 +118,7 @@ public:
     void set_dpi_scale(float s) { _scale.set_dpi(s); }
 
 private:
-    enum class Screen { Home, NewDataset, Train, Viewer, Batch, Mesh };
+    enum class Screen { Home, NewDataset, Train, Viewer, Batch, Mesh, Metric360 };
     enum class PickAction {
         None, OpenDataset, SourceImages, SourceVideo, SourceDataset,
         SourceReplace, Workspace,
@@ -128,7 +129,8 @@ private:
         MeshSource, MeshPhotos, MeshOutput, AddSplatFile, SplatFolder,
         EditSaveFile, EditSaveFolder, RenderProjectSave, RenderProjectOpen,
         RenderOutput, RenderAddModel, StencilFile, SeedPointcloud,
-        ConfigPath, LidarSource, ResumeRun, SourceLut
+        ConfigPath, LidarSource, ResumeRun, SourceLut,
+        M360Recording, M360Calib, M360Output, M360Sdk, M360Basalt
     };
     // Which reconstruction back end the New Dataset screen runs.
     enum class Engine { BuiltIn, Colmap };
@@ -526,6 +528,7 @@ private:
     void draw_train();
     void draw_viewer();
     void draw_mesh();
+    void draw_metric360();
     void draw_mesh_options();
     // Set the meshing source (and derive the output name from it). Shared by
     // the picker, the drop handler and the "mesh this run" shortcut.
@@ -800,6 +803,8 @@ private:
     // it is _compare holding the splats it came from and the surface.
     MeshRunner _mesh;
     MeshJob _mesh_job;
+    Metric360Runner _m360;
+    Metric360Job _m360_job;
     bool _mesh_preview_open = false; // _compare is showing this screen's result
     // The MeshRunner::run_id() whose result has already been opened. The
     // runner stays Done for the rest of the session, so without this the

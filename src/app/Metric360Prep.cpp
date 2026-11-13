@@ -1,0 +1,419 @@
+#include "app/Metric360Prep.h"
+
+#include "app/FfmpegVideo.h"
+#include "app/Metric360.h"
+#include "app/gui/Subprocess.h"
+#include "data/Json.h"
+#include "data/JsonWrite.h"
+#include "external/stb_image.h"
+#include "external/stb_image_write.h"
+#include "i18n/Message.h"
+#include "i18n/catalog/Metric360.h"
+#include "sfm/core/Telemetry.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <regex>
+#include <stdexcept>
+
+namespace fs = std::filesystem;
+
+namespace app {
+namespace {
+
+namespace MM = spirula::i18n::msg::metric360;
+using spirula::i18n::format;
+
+// Flight values for the IMU noise: propeller vibration is ~25x the static
+// Allan figures (insv_imu_viz OpenVINS runs on the race track and the tunnel).
+constexpr double kGyroNoise = 3.5e-3, kAccelNoise = 6.0e-2;
+constexpr double kGyroWalk = 1.0e-4, kAccelWalk = 3.0e-3;
+
+// The rotation the MediaSDK (optflow, FlowState off) puts its sphere in against
+// the SMO 360 / ONE R IMU: measured on four recordings, all within 0.1 deg.
+constexpr double kR_EI[9] = {0, 0, 1, 0, -1, 0, 1, 0, 0};
+
+JsonValue* member(JsonValue& o, const std::string& key) {
+    for (auto& kv : o.obj)
+        if (kv.first == key) return &kv.second;
+    o.obj.emplace_back(key, JsonValue{});
+    o.type = JsonValue::Type::Object;
+    return &o.obj.back().second;
+}
+JsonValue number(double v) {
+    JsonValue j;
+    j.type = JsonValue::Type::Number;
+    j.num = v;
+    return j;
+}
+JsonValue boolean(bool v) {
+    JsonValue j;
+    j.type = JsonValue::Type::Bool;
+    j.b = v;
+    return j;
+}
+JsonValue array3(double v) {
+    JsonValue j;
+    j.type = JsonValue::Type::Array;
+    j.arr = {number(v), number(v), number(v)};
+    return j;
+}
+void writeJson(const fs::path& p, const JsonValue& v) {
+    JsonWriter w;
+    json_write(w, v);
+    std::ofstream o(p, std::ios::trunc);
+    o << w.str();
+    if (!o) throw std::runtime_error("cannot write " + p.string());
+}
+
+std::vector<std::pair<long long, std::string>> readCamCsv(const fs::path& p) {
+    std::ifstream f(p);
+    std::vector<std::pair<long long, std::string>> rows;
+    std::string line;
+    while (std::getline(f, line)) {
+        if (line.empty() || line[0] == '#') continue;
+        const size_t c = line.find(',');
+        if (c == std::string::npos) continue;
+        std::string name = line.substr(c + 1);
+        name.erase(std::remove_if(name.begin(), name.end(), ::isspace), name.end());
+        rows.emplace_back(std::stoll(line.substr(0, c)), name);
+    }
+    return rows;
+}
+
+double sharpness(const fs::path& png) {
+    int w, h, c;
+    stbi_uc* g = stbi_load(png.string().c_str(), &w, &h, &c, 1);
+    if (!g) return 0;
+    // Inside the image circle only: the rim is black in every frame.
+    const int r = std::min(w, h) / 3, x0 = w / 2 - r, y0 = h / 2 - r;
+    double s = 0, s2 = 0;
+    long n = 0;
+    for (int y = y0 + 1; y < y0 + 2 * r - 1; y++)
+        for (int x = x0 + 1; x < x0 + 2 * r - 1; x++) {
+            const double l = 4.0 * g[y * w + x] - g[y * w + x - 1] - g[y * w + x + 1] -
+                             g[(y - 1) * w + x] - g[(y + 1) * w + x];
+            s += l;
+            s2 += l * l;
+            n++;
+        }
+    stbi_image_free(g);
+    return n ? s2 / n - (s / n) * (s / n) : 0;
+}
+
+int run(const std::vector<std::string>& argv, const M360Log& log) {
+    static std::atomic<bool> never{false};
+    return gui::run_process(argv, "", log, never);
+}
+
+}  // namespace
+
+M360Recording m360_find_recording(const std::string& insv, const std::string& ffmpeg) {
+    static const std::regex re(R"((.*_)(00|10)(_\d+\.insv)$)", std::regex::icase);
+    std::smatch m;
+    const std::string s = fs::path(insv).string();
+    if (!std::regex_match(s, m, re)) throw std::runtime_error(insv + ": not an Insta360 _00_/_10_ file");
+    M360Recording r;
+    r.lens00 = m[1].str() + "00" + m[3].str();
+    r.lens10 = m[1].str() + "10" + m[3].str();
+    for (const std::string& f : {r.lens00, r.lens10})
+        if (!fs::exists(f)) throw std::runtime_error(format(MM::err_missing, {f}));
+    VideoFacts vf;
+    std::atomic<bool> never{false};
+    if (!ffmpeg_probe_video(ffmpeg, r.lens10, vf, never) || vf.fps <= 0)
+        throw std::runtime_error("ffmpeg cannot read " + r.lens10);
+    r.fps = vf.fps;
+    r.frames = vf.frames;
+    return r;
+}
+
+void m360_export_euroc(const M360Recording& rec, const std::string& vio_s, int width, double t_shift,
+                       const std::string& ffmpeg, const M360Log& log, const std::atomic<bool>* cancel) {
+    const fs::path mav = fs::path(vio_s) / "euroc" / "mav0";
+    // Frame k is at k / fps: Insta360 writes constant-rate video, and the
+    // telemetry's clock starts at the first frame (sfm/core/Telemetry.h).
+    long long counts[2] = {0, 0};
+    for (int c = 0; c < 2; c++) {
+        const fs::path dir = mav / (c == 0 ? "cam0" : "cam1");
+        if (fs::exists(dir / "data.csv")) {   // an earlier run's frames: only the IMU is redone
+            counts[c] = (long long)readCamCsv(dir / "data.csv").size();
+            continue;
+        }
+        fs::create_directories(dir / "data");
+        FfmpegFrames ff;
+        std::string err;
+        const std::string scale = "scale=" + std::to_string(width) + ":" + std::to_string(width) + ":flags=area";
+        if (!ff.open({ffmpeg, "-v", "error", "-i", c == 0 ? rec.lens10 : rec.lens00, "-map", "0:v:0",
+                      "-fps_mode", "passthrough", "-vf", scale}, true, err))
+            throw std::runtime_error(err);
+        std::ofstream csv(dir / "data.csv", std::ios::trunc);
+        csv << "#timestamp [ns],filename\n";
+        std::vector<uint8_t> px;
+        int w = 0, h = 0;
+        long long k = 0;
+        while (ff.next(px, w, h, err)) {
+            if (cancel && cancel->load()) return;
+            const long long t_ns = std::llround((k / rec.fps + t_shift) * 1e9);
+            const std::string name = std::to_string(t_ns) + ".png";
+            stbi_write_png((dir / "data" / name).string().c_str(), w, h, 1, px.data(), w);
+            csv << t_ns << ',' << name << '\n';
+            if (++k % 500 == 0) log(format(MM::exported, {c == 0 ? "cam0" : "cam1", k}));
+        }
+        if (!err.empty()) throw std::runtime_error(err);
+        counts[c] = k;
+    }
+    sfm::Telemetry tel;
+    std::string err;
+    if (!sfm::telemetry_read(rec.lens00, tel, err) || tel.gyro.empty() || tel.accel.size() != tel.gyro.size())
+        throw std::runtime_error(rec.lens00 + ": no IMU in its trailer (" + err + ")");
+    fs::create_directories(mav / "imu0");
+    std::ofstream imu(mav / "imu0" / "data.csv", std::ios::trunc);
+    imu << "#timestamp [ns],w_RS_S_x [rad s^-1],w_RS_S_y [rad s^-1],w_RS_S_z [rad s^-1],"
+           "a_RS_S_x [m s^-2],a_RS_S_y [m s^-2],a_RS_S_z [m s^-2]\n";
+    imu.precision(9);
+    long long last = -1;
+    for (size_t i = 0; i < tel.gyro.size(); i++) {
+        const long long t_ns = std::llround((tel.gyro[i].t + t_shift) * 1e9);
+        if (t_ns <= last) continue;   // the trailer repeats a stamp now and then
+        last = t_ns;
+        // The trailer's own axes, turned 90 deg about z into the frame the
+        // calibrations are made in (telemetry-parser's normalised ONE R IMU).
+        const auto& g = tel.gyro[i];
+        const auto& a = tel.accel[i];
+        imu << t_ns << ',' << -g.y << ',' << g.x << ',' << g.z << ',' << -a.y << ',' << a.x << ',' << a.z << '\n';
+    }
+    std::ofstream ex(fs::path(vio_s) / "export.json", std::ios::trunc);
+    ex << "{\"t_shift_s\": " << t_shift << ", \"width\": " << width << ", \"fps\": " << rec.fps
+       << ", \"frames\": [" << counts[0] << ", " << counts[1] << "]}\n";
+    log(format(MM::exported_done, {counts[0], counts[1], (long long)tel.gyro.size()}));
+}
+
+int m360_run_basalt(const M360BasaltOptions& opt, const M360Log& log) {
+    const fs::path vio(opt.vio);
+    const int i = opt.lens == "cam1" ? 1 : 0;
+    const JsonValue ex = json_parse_file((vio / "export.json").string());
+    const int width = (int)ex.get_double("width", 960);
+    const fs::path out = vio / "basalt" / opt.lens;
+    fs::remove_all(out);
+    for (const char* c : {"cam0", "cam1"}) fs::create_directories(out / "mav0" / c / "data");
+    fs::create_directories(out / "mav0" / "imu0");
+    fs::copy_file(vio / "euroc" / "mav0" / "imu0" / "data.csv", out / "mav0" / "imu0" / "data.csv");
+
+    // One camera at the export's width; IMU noise for flight; the time offset
+    // goes into the stamps, since basalt_vio does not apply it.
+    JsonValue cal = json_parse_file(opt.calibration);
+    JsonValue& v = *member(cal, "value0");
+    const double s = width / member(v, "resolution")->arr.at(i).arr.at(0).as_double();
+    JsonValue intr = member(v, "intrinsics")->arr.at(i);
+    JsonValue& q = *member(intr, "intrinsics");
+    double kb[8];
+    for (int k = 0; k < 8; k++) {
+        static const char* keys[8] = {"fx", "fy", "cx", "cy", "k1", "k2", "k3", "k4"};
+        kb[k] = member(q, keys[k])->as_double();
+    }
+    *member(q, "fx") = number(kb[0] * s);
+    *member(q, "fy") = number(kb[1] * s);
+    *member(q, "cx") = number((kb[2] + 0.5) * s - 0.5);
+    *member(q, "cy") = number((kb[3] + 0.5) * s - 0.5);
+    member(v, "intrinsics")->arr = {intr};
+    const JsonValue T = member(v, "T_imu_cam")->arr.at(i);
+    member(v, "T_imu_cam")->arr = {T};
+    JsonValue res;
+    res.type = JsonValue::Type::Array;
+    res.arr = {number(width), number(width)};
+    member(v, "resolution")->arr = {res};
+    member(v, "vignette")->arr.clear();
+    *member(v, "gyro_noise_std") = array3(kGyroNoise);
+    *member(v, "accel_noise_std") = array3(kAccelNoise);
+    *member(v, "gyro_bias_std") = array3(kGyroWalk);
+    *member(v, "accel_bias_std") = array3(kAccelWalk);
+    const long long dt_ns = (long long)member(v, "cam_time_offset_ns")->as_double();
+    *member(v, "cam_time_offset_ns") = number(0);
+    writeJson(out / "calibration.json", cal);
+
+    JsonValue conf = json_parse_file(opt.config);
+    *member(*member(conf, "value0"), "config.vio_enforce_realtime") = boolean(false);
+    *member(*member(conf, "value0"), "config.optical_flow_detection_grid_size") = number(40);
+    writeJson(out / "config.json", conf);
+
+    // Beyond theta the lens sees the other half of the sphere through its rim;
+    // that is filled with a heavy blur behind a soft edge, so it makes no corners.
+    const double th = opt.theta_deg * M_PI / 180, t2 = th * th;
+    const double r_max = kb[0] * s * th * (1 + t2 * (kb[4] + t2 * (kb[5] + t2 * (kb[6] + t2 * kb[7]))));
+    const double cx = (kb[2] + 0.5) * s - 0.5, cy = (kb[3] + 0.5) * s - 0.5;
+    const auto rows = readCamCsv(vio / "euroc" / "mav0" / opt.lens / "data.csv");
+    std::ofstream csv0(out / "mav0" / "cam0" / "data.csv"), csv1(out / "mav0" / "cam1" / "data.csv");
+    csv0 << "#timestamp [ns],filename\n";
+    csv1 << "#timestamp [ns],filename\n";
+    long long done = 0;
+    for (const auto& [t, name] : rows) {
+        int w, h, c;
+        stbi_uc* g = stbi_load((vio / "euroc" / "mav0" / opt.lens / "data" / name).string().c_str(), &w, &h, &c, 1);
+        if (!g) continue;
+        // A box blur three times is close enough to the Gaussian of sigma 25 it stands for.
+        std::vector<float> a(g, g + (size_t)w * h), b(a.size());
+        for (int pass = 0; pass < 3; pass++) {
+            const int R = 25;
+            for (int y = 0; y < h; y++) {
+                double acc = 0;
+                for (int x = -R; x <= R; x++) acc += a[y * w + std::clamp(x, 0, w - 1)];
+                for (int x = 0; x < w; x++) {
+                    b[y * w + x] = (float)(acc / (2 * R + 1));
+                    acc += a[y * w + std::min(x + R + 1, w - 1)] - a[y * w + std::max(x - R, 0)];
+                }
+            }
+            for (int x = 0; x < w; x++) {
+                double acc = 0;
+                for (int y = -R; y <= R; y++) acc += b[std::clamp(y, 0, h - 1) * w + x];
+                for (int y = 0; y < h; y++) {
+                    a[y * w + x] = (float)(acc / (2 * R + 1));
+                    acc += b[std::min(y + R + 1, h - 1) * w + x] - b[std::max(y - R, 0) * w + x];
+                }
+            }
+        }
+        std::vector<uint8_t> o(a.size());
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) {
+                const double d = std::hypot(x - cx, y - cy) - r_max;
+                const double m = std::clamp(0.5 + d / 12.0, 0.0, 1.0);   // ~2 sigma of 6 px
+                o[y * w + x] = (uint8_t)std::lround(g[y * w + x] * (1 - m) + a[y * w + x] * m);
+            }
+        stbi_image_free(g);
+        for (const char* cam : {"cam0", "cam1"})
+            stbi_write_png((out / "mav0" / cam / "data" / name).string().c_str(), w, h, 1, o.data(), w);
+        csv0 << t + dt_ns << ',' << name << '\n';
+        csv1 << t + dt_ns << ',' << name << '\n';
+        if (++done % 1000 == 0) log(format(MM::masked, {done, (long long)rows.size()}));
+    }
+    csv0.close();
+    csv1.close();
+
+    std::vector<std::string> argv = gui::split_args(opt.launcher);
+    const std::string dir = fs::absolute(out).string();
+    argv.insert(argv.end(), {opt.basalt_vio, "--dataset-path", dir, "--dataset-type", "euroc",
+                             "--cam-calib", dir + "/calibration.json", "--config-path",
+                             dir + "/config.json", "--show-gui", "0", "--save-trajectory", "tum",
+                             "--result-path", dir + "/stats.json"});
+    // basalt_vio writes trajectory.txt into its working directory.
+    const fs::path here = fs::current_path();
+    fs::current_path(out);
+    const int rc = run(argv, [&](const std::string&) {});
+    fs::current_path(here);
+    if (rc) return rc;
+    if (!fs::exists(out / "trajectory.txt")) return 1;
+    fs::copy_file(out / "trajectory.txt", vio / "trajectory.txt", fs::copy_options::overwrite_existing);
+    return 0;
+}
+
+std::vector<long long> m360_pick_keyframes(const M360KeyframeOptions& opt, const M360Log& log) {
+    const M360Trajectory tj = m360_read_tum(opt.trajectory, opt.time_add);
+    const fs::path mav = fs::path(opt.vio) / "euroc" / "mav0";
+    const auto cam0 = readCamCsv(mav / "cam0" / "data.csv");
+    const auto cam1 = readCamCsv(mav / "cam1" / "data.csv");
+    const JsonValue ex = json_parse_file((fs::path(opt.vio) / "export.json").string());
+    const double shift = ex.get_double("t_shift_s", 10.0);
+    std::vector<long long> ks;
+    std::vector<double> ts;
+    for (size_t k = 0; k < cam0.size(); k++) {
+        const double t = cam0[k].first * 1e-9 - shift;
+        if (tj.covers(t)) {
+            ks.push_back((long long)k);
+            ts.push_back(t);
+        }
+    }
+    auto sharp = [&](size_t j) {
+        const size_t k = (size_t)ks[j];
+        double s = sharpness(mav / "cam0" / "data" / cam0[k].second);
+        if (k < cam1.size()) s = std::min(s, sharpness(mav / "cam1" / "data" / cam1[k].second));
+        return s;
+    };
+    std::vector<long long> out;
+    M360Mat3 R_last{};
+    M360Vec3 p_last{};
+    bool have = false;
+    for (size_t i = 0; i < ks.size();) {
+        M360Mat3 R;
+        M360Vec3 p;
+        tj.at(ts[i], R, p);
+        if (have) {
+            const double dp = std::hypot(p[0] - p_last[0], std::hypot(p[1] - p_last[1], p[2] - p_last[2]));
+            double tr = 0;   // trace of R_last^T R
+            for (int r = 0; r < 3; r++)
+                for (int c = 0; c < 3; c++) tr += R_last[3 * r + c] * R[3 * r + c];
+            const double da = std::acos(std::clamp((tr - 1) / 2, -1.0, 1.0)) * 180 / M_PI;
+            if (dp < opt.step_m && da < opt.step_deg) {
+                i++;
+                continue;
+            }
+        }
+        size_t best = i;
+        double bs = -1;
+        for (size_t j = i; j < std::min(ks.size(), i + (size_t)opt.window); j++) {
+            const double s = sharp(j);
+            if (s > bs) bs = s, best = j;
+        }
+        out.push_back(ks[best]);
+        tj.at(ts[best], R_last, p_last);
+        have = true;
+        i = best + 1;
+    }
+    char span[32];
+    std::snprintf(span, sizeof span, "%.1f", ts.empty() ? 0.0 : ts.back() - ts.front());
+    log(format(MM::keyframes, {(long long)out.size(), span}));
+    return out;
+}
+
+std::vector<std::string> m360_sdk_command(const M360SdkOptions& opt, const M360Recording& rec,
+                                          const std::vector<long long>& frames,
+                                          const std::string& outdir) {
+    std::vector<std::string> argv = gui::split_args(opt.launcher);
+    const fs::path sdk(opt.sdk);
+    std::string list;
+    for (long long k : frames) list += (list.empty() ? "" : "-") + std::to_string(k);
+    // The enhancement flags are presence-only switches: none is passed, so
+    // FlowState and direction lock stay off and the sphere stays body-fixed.
+    argv.insert(argv.end(), {"env", "LD_LIBRARY_PATH=" + (sdk / "lib").string(),
+                             (sdk / "bin" / "MediaSDKTest").string(), "-inputs", rec.lens00,
+                             rec.lens10, "-stitch_type", "optflow", "-image_sequence_dir", outdir,
+                             "-image_type", "png", "-export_frame_index", list, "-output_size",
+                             opt.size});
+    return argv;
+}
+
+int m360_stitch(const M360SdkOptions& opt, const M360Recording& rec,
+                const std::vector<long long>& frames, const std::string& out_s, const M360Log& log) {
+    const fs::path out(out_s), tmp = out / "_sdk";
+    if (!fs::exists(fs::path(opt.sdk) / "bin" / "MediaSDKTest"))
+        throw std::runtime_error(format(MM::err_no_sdk, {opt.sdk}));
+    fs::create_directories(tmp);
+    fs::create_directories(out / "images");
+    const int rc = run(m360_sdk_command(opt, rec, frames, fs::absolute(tmp).string()), [&](const std::string&) {});
+    if (rc) return rc;
+    std::ofstream csv(out / "frames.csv", std::ios::trunc);
+    csv << "k,name,t_pts\n";
+    csv.precision(9);
+    long long n = 0;
+    for (long long k : frames) {
+        const fs::path src = tmp / (std::to_string(k) + ".png");
+        if (!fs::exists(src)) continue;
+        char name[32];
+        std::snprintf(name, sizeof name, "eq_%05lld.png", k);
+        fs::rename(src, out / "images" / name);
+        csv << k << ',' << name << ',' << k / rec.fps << '\n';
+        n++;
+    }
+    fs::remove_all(tmp);
+    if (!fs::exists(out / "eq_extrinsic.json")) {
+        std::ofstream e(out / "eq_extrinsic.json", std::ios::trunc);
+        e << "{\"R_EI\": [[" << kR_EI[0] << ", " << kR_EI[1] << ", " << kR_EI[2] << "], [" << kR_EI[3]
+          << ", " << kR_EI[4] << ", " << kR_EI[5] << "], [" << kR_EI[6] << ", " << kR_EI[7] << ", "
+          << kR_EI[8] << "]], \"source\": \"MediaSDK optflow, FlowState off, SMO 360 / ONE R\"}\n";
+    }
+    log(format(MM::stitched, {n, (long long)frames.size()}));
+    return n ? 0 : 1;
+}
+
+}  // namespace app
