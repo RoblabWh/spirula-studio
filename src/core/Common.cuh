@@ -131,6 +131,15 @@ enum class CameraDistortionType {
 // Storage width of one camera's coefficient row. Each tier reads a prefix.
 inline constexpr int kCameraDistortionParams = 8;
 
+// A row may carry a rolling-shutter block after the coefficients (CUDA 3dgut
+// only): type (RollingShutterType), then for the first and the last exposed
+// row a w2c delta (quat w,x,y,z, translation) applied after the mid pose.
+inline constexpr int kRollingShutterParams = 16;
+inline constexpr int kCameraRowWithShutter = kCameraDistortionParams + kRollingShutterParams;
+enum class RollingShutterType {
+    Global = 0, TopToBottom = 1, LeftToRight = 2, BottomToTop = 3, RightToLeft = 4,
+};
+
 inline constexpr int camera_distortion_num_params(CameraDistortionType d) {
     return d == CameraDistortionType::None      ? 0 :
            d == CameraDistortionType::OpenCV    ? 4 : 8;
@@ -149,12 +158,14 @@ struct CameraDistortionCoeffsT {
 
 struct CameraDistortionCoeffsBuffer {
     float* __restrict__ coeffs;
+    int stride = kCameraDistortionParams;
 
     CameraDistortionCoeffsBuffer(const TorchTensorView &tensor) {
         const auto &shape = std::get<2>(tensor);
         // This converts implicitly at every kernel launch site, so the
         // received shape is the only clue to which caller got it wrong.
-        if (shape.size() != 2 || shape[1] != kCameraDistortionParams) {
+        if (shape.size() != 2 || (shape[1] != kCameraDistortionParams &&
+                                  shape[1] != kCameraRowWithShutter)) {
             std::string got;
             for (size_t i = 0; i < shape.size(); i++)
                 got += (i ? ", " : "") + std::to_string(shape[i]);
@@ -164,6 +175,7 @@ struct CameraDistortionCoeffsBuffer {
         if (std::get<1>(tensor) != sizeof(float))
             throw std::runtime_error("dist coeffs must be float");
         coeffs = (float*)std::get<0>(tensor);
+        stride = (int)shape[1];
     }
 
     CameraDistortionCoeffsBuffer(float* ptr) : coeffs(ptr) {}
@@ -180,12 +192,19 @@ struct CameraDistortionCoeffsBuffer {
             for (int i = 0; i < kNum; i++)
                 res.v[i] = 0.0f;
         } else {
-            const float* c = coeffs + kCameraDistortionParams * idx;
+            const float* c = coeffs + stride * idx;
             #pragma unroll
             for (int i = 0; i < kNum; i++)
                 res.v[i] = c[i];
         }
         return res;
+    }
+
+    // Null for a global-shutter camera.
+    __device__ const float* rolling_shutter(long idx) const {
+        if (stride == kCameraDistortionParams || coeffs == nullptr) return nullptr;
+        const float* r = coeffs + stride * idx + kCameraDistortionParams;
+        return r[0] != 0.0f ? r : nullptr;
     }
     #endif
 };

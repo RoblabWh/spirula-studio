@@ -2284,6 +2284,79 @@ SS_MSG(warp_face_fit_help,
        "piksel çizip VRAM'den tasarruf eder, ancak boyut başına bir geçişe mal "
        "olur ve birleşik eniyileyiciyi kapatır."));
 
+SS_MSG(rolling_shutter,
+    EN("Rolling shutter"), JA("ローリングシャッター"),
+    ZH_HANS("卷帘快门"), ZH_HANT("捲簾快門"),
+    KO("롤링 셔터"), DE("Rolling Shutter"),
+    FR("Obturateur roulant"), ES("Obturador rodante"),
+    PT("Obturador rolante"), IT("Otturatore a tendina"),
+    NL("Rolling shutter"), RU("Скользящий затвор"),
+    TR("Kayan deklanşör"));
+SS_MSG(rolling_shutter_help,
+    EN("`auto` reads rolling_shutter.txt beside a COLMAP model -- each image's "
+       "pose at its first and last exposed row -- and renders every pixel row at "
+       "its own pose. Only --primitive 3dgut on the CUDA build uses it; images "
+       "split into pinhole faces, re-distorted or turned by EXIF train with a "
+       "global shutter. `off` ignores the file."),
+    JA("`auto` は COLMAP モデルの横にある rolling_shutter.txt（各画像の最初と最後"
+       "に露光された行の姿勢）を読み、画素の各行をその行の姿勢で描画します。使う"
+       "のは CUDA 版の --primitive 3dgut だけです。ピンホール面に分割した画像、"
+       "歪みを付け直した画像、EXIF で回転した画像はグローバルシャッターとして学習"
+       "します。`off` はこのファイルを無視します。"),
+    ZH_HANS("`auto` 读取 COLMAP 模型旁的 rolling_shutter.txt（每张图像第一行和最后"
+            "一行曝光时的位姿），并按每一行自己的位姿渲染该行像素。只有 CUDA 版本的 "
+            "--primitive 3dgut 会使用它；拆分为针孔面、重新畸变或按 EXIF 旋转的图像"
+            "按全局快门训练。`off` 忽略该文件。"),
+    ZH_HANT("`auto` 讀取 COLMAP 模型旁的 rolling_shutter.txt（每張影像第一行和最後"
+            "一行曝光時的位姿），並按每一行自己的位姿渲染該行像素。只有 CUDA 版本的 "
+            "--primitive 3dgut 會使用它；拆分為針孔面、重新畸變或按 EXIF 旋轉的影像"
+            "按全域快門訓練。`off` 忽略該檔案。"),
+    KO("`auto` 는 COLMAP 모델 옆의 rolling_shutter.txt(각 이미지의 첫 행과 마지막 "
+       "행이 노출될 때의 자세)를 읽어, 화소의 각 행을 그 행의 자세로 렌더링합니다. "
+       "CUDA 빌드의 --primitive 3dgut 만 이를 씁니다. 핀홀 면으로 분할하거나 "
+       "왜곡을 다시 입히거나 EXIF 로 돌린 이미지는 글로벌 셔터로 학습합니다. "
+       "`off` 는 이 파일을 무시합니다."),
+    DE("`auto` liest rolling_shutter.txt neben einem COLMAP-Modell -- die Pose "
+       "jedes Bildes bei seiner ersten und letzten belichteten Zeile -- und rendert "
+       "jede Pixelzeile mit ihrer eigenen Pose. Nur --primitive 3dgut im CUDA-Build "
+       "nutzt das; in Lochkamera-Flächen geteilte, neu verzeichnete oder per EXIF "
+       "gedrehte Bilder trainieren mit globalem Verschluss. `off` ignoriert die Datei."),
+    FR("`auto` lit rolling_shutter.txt à côté d'un modèle COLMAP -- la pose de "
+       "chaque image à sa première et à sa dernière ligne exposée -- et rend chaque "
+       "ligne de pixels à sa propre pose. Seul --primitive 3dgut de la version CUDA "
+       "l'utilise ; les images découpées en faces sténopé, re-distordues ou tournées "
+       "par EXIF s'entraînent en obturateur global. `off` ignore le fichier."),
+    ES("`auto` lee rolling_shutter.txt junto a un modelo COLMAP -- la pose de cada "
+       "imagen en su primera y su última fila expuesta -- y renderiza cada fila de "
+       "píxeles con su propia pose. Solo --primitive 3dgut en la compilación CUDA lo "
+       "usa; las imágenes divididas en caras estenopeicas, redistorsionadas o giradas "
+       "por EXIF se entrenan con obturador global. `off` ignora el archivo."),
+    PT("`auto` lê rolling_shutter.txt ao lado de um modelo COLMAP -- a pose de cada "
+       "imagem na primeira e na última linha exposta -- e renderiza cada linha de "
+       "pixels com a sua própria pose. Só --primitive 3dgut na compilação CUDA o "
+       "usa; imagens divididas em faces pinhole, redistorcidas ou giradas por EXIF "
+       "treinam com obturador global. `off` ignora o arquivo."),
+    IT("`auto` legge rolling_shutter.txt accanto a un modello COLMAP -- la posa di "
+       "ogni immagine alla prima e all'ultima riga esposta -- e rende ogni riga di "
+       "pixel con la propria posa. Lo usa solo --primitive 3dgut nella build CUDA; "
+       "le immagini divise in facce stenopeiche, ridistorte o ruotate da EXIF si "
+       "addestrano con otturatore globale. `off` ignora il file."),
+    NL("`auto` leest rolling_shutter.txt naast een COLMAP-model -- de pose van elk "
+       "beeld bij de eerste en de laatste belichte rij -- en rendert elke pixelrij "
+       "met zijn eigen pose. Alleen --primitive 3dgut in de CUDA-build gebruikt het; "
+       "beelden die in pinhole-vlakken zijn gesplitst, opnieuw vervormd of door EXIF "
+       "gedraaid trainen met een globale sluiter. `off` negeert het bestand."),
+    RU("`auto` читает rolling_shutter.txt рядом с моделью COLMAP -- позу каждого "
+       "снимка в момент экспозиции его первой и последней строки -- и рисует каждую "
+       "строку пикселей в её собственной позе. Это использует только --primitive "
+       "3dgut в сборке CUDA; снимки, разбитые на грани-камеры-обскуры, "
+       "переискажённые или повёрнутые по EXIF, обучаются с глобальным затвором. "
+       "`off` игнорирует файл."),
+    TR("`auto`, bir COLMAP modelinin yanındaki rolling_shutter.txt dosyasını -- her "
+       "görüntünün ilk ve son pozlanan satırındaki pozunu -- okur ve her piksel "
+       "satırını kendi pozuyla işler. Bunu yalnızca CUDA derlemesinde --primitive "
+       "3dgut kullanır; iğne deliği yüzlerine bölünen, yeniden bozulan ya da EXIF ile "
+       "döndürülen görüntüler küresel deklanşörle eğitilir. `off` dosyayı yok sayar."));
 SS_MSG(warp_back_face,
     EN("Rear face when splitting"), JA("分割時に後方の面も使う"),
     ZH_HANS("拆分时使用朝后的面"), ZH_HANT("拆分時使用朝後的面"),

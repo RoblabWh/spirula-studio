@@ -27,6 +27,7 @@ namespace SlangProjectionUtils {
 #endif
 
 #include "core/CameraDistortion.cuh"
+#include "core/RollingShutter.cuh"
 
 #include <core/Common.cuh>
 #include "core/AabbQuant.cuh"
@@ -115,8 +116,7 @@ __global__ void rasterize_to_pixels_fwd_kernel(
     float3 t = { viewmats[3], viewmats[7], viewmats[11] };
     float fx = intrin.x, fy = intrin.y, cx = intrin.z, cy = intrin.w;
     CameraDistortionCoeffsT<distortion> dist_coeffs = dist_coeffs_buffer.load<distortion>(image_id);
-
-    float3 ray_o = SlangProjectionUtils::transform_ray_o(R, t);
+    const float* rs = dist_coeffs_buffer.rolling_shutter(image_id);
 #endif
 
     // this thread's pixel within the micro-tile
@@ -128,6 +128,14 @@ __global__ void rasterize_to_pixels_fwd_kernel(
     bool inside = (i < image_height && j < image_width);
 
 #if IS_EVAL3D
+    if (rs != nullptr) {
+        const RollingShutterRow rsr = rs_load_row(rs);
+        float3x3 Rp; float3 tp;
+        rs_pose_at(rsr, rs_frame_time(rsr.type, (int)j, (int)i, image_width, image_height),
+                   R, t, Rp, tp);
+        R = Rp; t = tp;
+    }
+    float3 ray_o = SlangProjectionUtils::transform_ray_o(R, t);
     float3 raydir;
     inside &= SlangDistortion<distortion>::generate_ray(
         {(px-cx)/fx, (py-cy)/fy},

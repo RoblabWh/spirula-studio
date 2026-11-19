@@ -2,6 +2,7 @@
 
 #include "data/ScenePartition.h"
 
+#include "core/CameraModel.h"
 #include "data/CameraMath.h"
 #include "data/Json.h"
 #include "data/JsonWrite.h"
@@ -1625,6 +1626,7 @@ bool apply_partition(ParsedDataset& ds, const ScenePartition& p, int part,
     keep_rows(ds.dist_coeffs, n, 8, keep.data());
     keep_rows(ds.redistort, n, 1, keep.data());
     keep_rows(ds.exif_quarter_turns, n, 1, keep.data());
+    keep_rows(ds.rolling_shutter, n, kRollingShutterParams, keep.data());
     std::vector<int32_t> new_index((size_t)n, -1);
     int32_t w = 0;
     for (int64_t i = 0; i < n; i++)

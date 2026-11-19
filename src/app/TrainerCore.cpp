@@ -814,6 +814,33 @@ std::string train_config_unsupported(const TrainConfig& c) {
     return {};
 }
 
+// The rolling-shutter deltas are in camera-frame units, so they scale with the world.
+static void scale_rolling_shutter(ParsedDataset& d, float s) {
+    for (size_t i = 0; i + kRollingShutterParams <= d.rolling_shutter.size();
+         i += kRollingShutterParams)
+        for (int k = 0; k < 2; k++)
+            for (int r = 0; r < 3; r++) d.rolling_shutter[i + 5 + 7 * k + r] *= s;
+}
+
+std::vector<float> TrainerSession::camera_rows(const ParsedDataset& d,
+                                               const PostSplitCameras& p, bool report) {
+    if (d.rolling_shutter.empty()) return p.dist_coeffs;
+    if (cfg.primitive != "3dgut") {
+        if (report) log(lfmt(lmsg::rolling_shutter_primitive, {cfg.primitive}));
+        return p.dist_coeffs;
+    }
+    int applied = 0, dropped = 0;
+    std::vector<float> rows = camera_rows_with_shutter(d, p, &applied, &dropped);
+#ifdef SS_BACKEND_VULKAN
+    if (applied > 0) throw std::runtime_error(lmsg::rolling_shutter_needs_cuda.get());
+#endif
+    if (report) {
+        log(lfmt(lmsg::rolling_shutter_applied, {(long long)applied, (long long)d.num_cameras}));
+        if (dropped > 0) log(lfmt(lmsg::rolling_shutter_dropped, {(long long)dropped}));
+    }
+    return rows;
+}
+
 void TrainerSession::apply_partition_config(ParsedDataset& d) {
     if (cfg.partition.empty()) return;
     const ScenePartition p = read_partition(cfg.partition);
@@ -985,6 +1012,7 @@ void TrainerSession::load_dataset() {
     pcfg.center_mode          = cfg.scene_center;
     pcfg.center_auto_threshold = cfg.scene_center_threshold;
     pcfg.exif_orientation     = cfg.exif_orientation;
+    pcfg.rolling_shutter      = cfg.rolling_shutter != "off";
     pcfg.probe_image_size        = probe_image_size;
     pcfg.train_resolution_divisor = cfg.train_resolution_divisor;
     pcfg.downscale_rounding_mode = cfg.downscale_rounding_mode;
@@ -1032,6 +1060,7 @@ void TrainerSession::load_dataset() {
         for (int64_t i = 0; i < ds.num_cameras; i++)
             for (int r = 0; r < 3; r++)
                 ds.c2w[i*12 + r*4 + 3] *= rs;
+        scale_rolling_shutter(ds, rs);
     }
     if (!cfg.auto_scale_poses) {
         ds.train_frame_scale = 1.0f;
@@ -1418,7 +1447,7 @@ void TrainerSession::setup_engine() {
         ds.widths, ds.heights,
         post.any_warp ? post.K_per_camera : std::vector<int32_t>{},
         post.any_warp ? post.post_offsets : std::vector<int32_t>{},
-        post.viewmats, post.intrins, post.dist_coeffs,
+        post.viewmats, post.intrins, camera_rows(ds, post, true),
         post.any_warp ? post.post_widths : std::vector<int32_t>{},
         post.any_warp ? post.post_heights : std::vector<int32_t>{},
         post.any_warp ? post.face_axes : std::vector<float>{},
@@ -2012,6 +2041,7 @@ void TrainerSession::eval(const std::function<void(const EvalProgress&)>& on_pro
     // The mode `auto` resolved to for training, so eval cannot decide differently.
     pcfg.center_mode          = ds.center_mode;
     pcfg.exif_orientation     = cfg.exif_orientation;
+    pcfg.rolling_shutter      = cfg.rolling_shutter != "off";
     pcfg.probe_image_size        = probe_image_size;
     pcfg.train_resolution_divisor = cfg.train_resolution_divisor;
     pcfg.downscale_rounding_mode = cfg.downscale_rounding_mode;
@@ -2032,6 +2062,7 @@ void TrainerSession::eval(const std::function<void(const EvalProgress&)>& on_pro
         float rs = *cfg.relative_scale;
         for (int64_t i = 0; i < eds.num_cameras; i++)
             for (int r = 0; r < 3; r++) eds.c2w[i*12 + r*4 + 3] *= rs;
+        scale_rolling_shutter(eds, rs);
     }
     // Uniform whatever the run trains with: eval renders one pass per image,
     // and its metrics stay comparable between the two fits.
@@ -2067,7 +2098,7 @@ void TrainerSession::eval(const std::function<void(const EvalProgress&)>& on_pro
             eds.widths, eds.heights,
             epost.any_warp ? epost.K_per_camera : std::vector<int32_t>{},
             epost.any_warp ? epost.post_offsets : std::vector<int32_t>{},
-            epost.viewmats, epost.intrins, epost.dist_coeffs,
+            epost.viewmats, epost.intrins, camera_rows(eds, epost, false),
             epost.any_warp ? epost.post_widths : std::vector<int32_t>{},
             epost.any_warp ? epost.post_heights : std::vector<int32_t>{},
             epost.any_warp ? epost.face_axes : std::vector<float>{},

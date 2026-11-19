@@ -176,7 +176,7 @@ static BgShViews _engine_bg_sh_views(int C_batch) {
     if (engine().camera.dist_coeffs.data_ptr() != nullptr) {
         v.dist_coeffs = TorchTensorView(
             (uint64_t)engine().camera.dist_coeffs.data_ptr(), 4,
-            {(int64_t)C_batch, (int64_t)kCameraDistortionParams});
+            {(int64_t)C_batch, (int64_t)engine().camera.dist_coeffs.size<1>()});
     } else {
         v.dist_coeffs = TorchTensorView(0, 4, {0LL, (int64_t)kCameraDistortionParams});
     }

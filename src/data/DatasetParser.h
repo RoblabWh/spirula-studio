@@ -206,6 +206,9 @@ struct DatasetParserConfig {
     // >= 0 selects that component-group index (document order); the viewer uses
     // this to let the user pick a component.
     int metashape_component = -1;
+
+    // Read <recon>/rolling_shutter.txt beside a COLMAP model (ParsedDataset::rolling_shutter).
+    bool rolling_shutter = false;
 };
 
 // Everything main.cpp needs, PER-INPUT camera (length N), sorted by image
@@ -277,6 +280,10 @@ struct ParsedDataset {
     // Quarter turns clockwise each image is loaded with, under
     // exif_orientation="apply". Empty when no image asks for one.
     std::vector<uint8_t>     exif_quarter_turns;
+
+    // [N, kRollingShutterParams] (core/Common.cuh), translations in training-frame
+    // units; empty when no image has a rolling-shutter line.
+    std::vector<float>       rolling_shutter;
 
     // What the model's own frame is worth, from the gauge.txt a reconstruction
     // leaves beside it (sfm/Pipeline.h ModelGauge). Both false when there is no
@@ -387,6 +394,12 @@ PostSplitCameras bake_post_split(const ParsedDataset& ds,
                                  bool warp_spherical_to_pinhole,
                                  WarpFaceFit fit = WarpFaceFit::Uniform,
                                  bool back_face = false);
+
+// post.dist_coeffs widened to kCameraRowWithShutter where a camera has a rolling-shutter
+// block and trains as itself (no split, redistort or EXIF turn), else a copy of it.
+std::vector<float> camera_rows_with_shutter(const ParsedDataset& ds,
+                                            const PostSplitCameras& post,
+                                            int* applied, int* dropped);
 
 
 // ===========================================================================

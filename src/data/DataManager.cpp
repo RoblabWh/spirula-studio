@@ -702,8 +702,7 @@ void DecodedBatch::build_views() {
     int64_t B_post = num;
     viewmats_view    = mk(viewmats.data(),    4, {B_post, 4LL, 4LL});
     intrins_view     = mk(intrins.data(),     4, {B_post, 4LL});
-    dist_coeffs_view = mk(dist_coeffs.data(), 4,
-                          {B_post, (long long)kCameraDistortionParams});
+    dist_coeffs_view = mk(dist_coeffs.data(), 4, {B_post, (long long)dist_row});
 
     // Per-INPUT intrins / dist_coeffs views (size B_in). Empty when the
     // warp kernel doesn't need them.
@@ -851,7 +850,8 @@ private:
     std::vector<int32_t>      _widths, _heights;
     std::vector<float>        _viewmats;     // [N_post,4,4] flat
     std::vector<float>        _intrins;      // [N_post,4]
-    std::vector<float>        _dist_coeffs;  // [N_post,8]
+    std::vector<float>        _dist_coeffs;  // [N_post, _dist_row]
+    int                       _dist_row = kCameraDistortionParams;
     std::vector<int32_t>      _post_widths;  // [N_post]; empty = input sizes
     std::vector<int32_t>      _post_heights;
     std::vector<float>        _face_axes;    // [N_post,3,3]; empty = identity
@@ -1125,11 +1125,14 @@ DataManagerImpl::DataManagerImpl(
         (int64_t)_heights.size() != N ||
         (int64_t)_viewmats.size()    != n_post * 16 ||
         (int64_t)_intrins.size()     != n_post * 4 ||
-        (int64_t)_dist_coeffs.size() != n_post * kCameraDistortionParams) {
+        ((int64_t)_dist_coeffs.size() != n_post * kCameraDistortionParams &&
+         (int64_t)_dist_coeffs.size() != n_post * kCameraRowWithShutter)) {
         throw std::runtime_error(
             "DataManager: per-camera array length mismatch (expected widths/heights "
             "of length N and viewmats/intrins/dist_coeffs of length N_post = sum(K))");
     }
+    if (n_post > 0 && (int64_t)_dist_coeffs.size() == n_post * kCameraRowWithShutter)
+        _dist_row = kCameraRowWithShutter;
     if (!_input_intrins.empty() &&
         ((int64_t)_input_intrins.size() != N * 4 ||
          (int64_t)_input_dist_coeffs.size() != N * kCameraDistortionParams)) {
@@ -1632,7 +1635,8 @@ void DataManagerImpl::allocate_batch(
     if (K > 1) b.face_axes.assign((size_t)B_post * 9, 0.0f);
     else       b.face_axes.clear();
     b.intrins.assign((size_t)B_post * 4, 0.0f);
-    b.dist_coeffs.assign((size_t)B_post * kCameraDistortionParams, 0.0f);
+    b.dist_row = _dist_row;
+    b.dist_coeffs.assign((size_t)B_post * _dist_row, 0.0f);
 
     // Per-INPUT intrins / dist_coeffs (needed by the wide warp kernel for
     // fisheye / equisolid). Allocate only when K > 1 and the source arrays
@@ -1746,9 +1750,9 @@ void DataManagerImpl::fill_camera_params(DecodedBatch& b) {
         std::memcpy(&b.intrins[(size_t)j * K * 4],
                     &_intrins[(size_t)off * 4],
                     (size_t)K * 4 * sizeof(float));
-        std::memcpy(&b.dist_coeffs[(size_t)j * K * kCameraDistortionParams],
-                    &_dist_coeffs[(size_t)off * kCameraDistortionParams],
-                    (size_t)K * kCameraDistortionParams * sizeof(float));
+        std::memcpy(&b.dist_coeffs[(size_t)j * K * _dist_row],
+                    &_dist_coeffs[(size_t)off * _dist_row],
+                    (size_t)K * _dist_row * sizeof(float));
         if (!b.face_axes.empty())
             std::memcpy(&b.face_axes[(size_t)j * K * 9],
                         &_face_axes[(size_t)off * 9],

@@ -2834,6 +2834,101 @@ SS_MSG(sb_lobes_need_vulkan,
     RU("сферическим бета-лепесткам (--sb-lobes) нужна сборка spirula с Vulkan"),
     TR("küresel beta lobları (--sb-lobes) spirula'nın Vulkan derlemesini "
        "gerektirir"));
+SS_MSG(rolling_shutter_applied,
+    EN("rolling shutter: {0} of {1} images render each row at its own pose"),
+    JA("ローリングシャッター: {1} 枚中 {0} 枚の画像で各行をその行の姿勢で描画します"),
+    ZH_HANS("卷帘快门：{1} 张图像中有 {0} 张按每一行自己的位姿渲染"),
+    ZH_HANT("捲簾快門：{1} 張影像中有 {0} 張按每一行自己的位姿渲染"),
+    KO("롤링 셔터: 이미지 {1}장 중 {0}장은 각 행을 그 행의 자세로 렌더링합니다"),
+    DE("Rolling Shutter: {0} von {1} Bildern rendern jede Zeile mit ihrer eigenen Pose"),
+    FR("obturateur roulant : {0} images sur {1} rendent chaque ligne à sa propre pose"),
+    ES("obturador rodante: {0} de {1} imágenes renderizan cada fila con su propia pose"),
+    PT("obturador rolante: {0} de {1} imagens renderizam cada linha com a sua própria pose"),
+    IT("otturatore a tendina: {0} immagini su {1} rendono ogni riga con la propria posa"),
+    NL("rolling shutter: {0} van {1} beelden renderen elke rij met zijn eigen pose"),
+    RU("скользящий затвор: {0} из {1} снимков рисуют каждую строку в её собственной позе"),
+    TR("kayan deklanşör: {1} görüntünün {0} tanesi her satırı kendi pozuyla işler"));
+SS_MSG(rolling_shutter_dropped,
+    EN("warning: rolling shutter ignored for {0} images that are split into faces, "
+       "re-distorted or turned by EXIF; they train with a global shutter"),
+    JA("警告: 面に分割した、歪みを付け直した、または EXIF で回転した {0} 枚の画像では"
+       "ローリングシャッターを無視し、グローバルシャッターとして学習します"),
+    ZH_HANS("警告：{0} 张图像被拆分为多个面、重新畸变或按 EXIF 旋转，忽略其卷帘快门，"
+            "按全局快门训练"),
+    ZH_HANT("警告：{0} 張影像被拆分為多個面、重新畸變或按 EXIF 旋轉，忽略其捲簾快門，"
+            "按全域快門訓練"),
+    KO("경고: 면으로 분할하거나 왜곡을 다시 입히거나 EXIF 로 돌린 이미지 {0}장은 롤링 "
+       "셔터를 무시하고 글로벌 셔터로 학습합니다"),
+    DE("Warnung: Rolling Shutter für {0} Bilder ignoriert, die in Flächen geteilt, neu "
+       "verzeichnet oder per EXIF gedreht sind; sie trainieren mit globalem Verschluss"),
+    FR("Avertissement : obturateur roulant ignoré pour {0} images découpées en faces, "
+       "re-distordues ou tournées par EXIF ; elles s'entraînent en obturateur global"),
+    ES("Aviso: se ignora el obturador rodante en {0} imágenes divididas en caras, "
+       "redistorsionadas o giradas por EXIF; se entrenan con obturador global"),
+    PT("Aviso: obturador rolante ignorado em {0} imagens divididas em faces, "
+       "redistorcidas ou giradas por EXIF; elas treinam com obturador global"),
+    IT("Avviso: otturatore a tendina ignorato per {0} immagini divise in facce, "
+       "ridistorte o ruotate da EXIF; si addestrano con otturatore globale"),
+    NL("Waarschuwing: rolling shutter genegeerd voor {0} beelden die in vlakken zijn "
+       "gesplitst, opnieuw vervormd of door EXIF gedraaid; ze trainen met een globale sluiter"),
+    RU("предупреждение: скользящий затвор не учитывается для {0} снимков, разбитых на "
+       "грани, переискажённых или повёрнутых по EXIF; они обучаются с глобальным затвором"),
+    TR("uyarı: yüzlere bölünen, yeniden bozulan ya da EXIF ile döndürülen {0} görüntüde "
+       "kayan deklanşör yok sayılıyor; bunlar küresel deklanşörle eğitilir"));
+SS_MSG(rolling_shutter_primitive,
+    EN("warning: rolling_shutter.txt found, but only --primitive 3dgut models a rolling "
+       "shutter; --primitive {0} trains with a global shutter"),
+    JA("警告: rolling_shutter.txt がありますが、ローリングシャッターを扱うのは "
+       "--primitive 3dgut だけです。--primitive {0} はグローバルシャッターとして学習します"),
+    ZH_HANS("警告：找到了 rolling_shutter.txt，但只有 --primitive 3dgut 支持卷帘快门；"
+            "--primitive {0} 按全局快门训练"),
+    ZH_HANT("警告：找到了 rolling_shutter.txt，但只有 --primitive 3dgut 支援捲簾快門；"
+            "--primitive {0} 按全域快門訓練"),
+    KO("경고: rolling_shutter.txt 가 있지만 롤링 셔터를 다루는 것은 --primitive 3dgut "
+       "뿐입니다. --primitive {0} 은 글로벌 셔터로 학습합니다"),
+    DE("Warnung: rolling_shutter.txt gefunden, aber nur --primitive 3dgut bildet einen "
+       "Rolling Shutter nach; --primitive {0} trainiert mit globalem Verschluss"),
+    FR("Avertissement : rolling_shutter.txt trouvé, mais seul --primitive 3dgut modélise "
+       "un obturateur roulant ; --primitive {0} s'entraîne en obturateur global"),
+    ES("Aviso: se encontró rolling_shutter.txt, pero solo --primitive 3dgut modela un "
+       "obturador rodante; --primitive {0} se entrena con obturador global"),
+    PT("Aviso: rolling_shutter.txt encontrado, mas só --primitive 3dgut modela um "
+       "obturador rolante; --primitive {0} treina com obturador global"),
+    IT("Avviso: trovato rolling_shutter.txt, ma solo --primitive 3dgut modella un "
+       "otturatore a tendina; --primitive {0} si addestra con otturatore globale"),
+    NL("Waarschuwing: rolling_shutter.txt gevonden, maar alleen --primitive 3dgut "
+       "modelleert een rolling shutter; --primitive {0} traint met een globale sluiter"),
+    RU("предупреждение: найден rolling_shutter.txt, но скользящий затвор моделирует "
+       "только --primitive 3dgut; --primitive {0} обучается с глобальным затвором"),
+    TR("uyarı: rolling_shutter.txt bulundu, ancak kayan deklanşörü yalnızca --primitive "
+       "3dgut modeller; --primitive {0} küresel deklanşörle eğitilir"));
+SS_MSG(rolling_shutter_needs_cuda,
+    EN("rolling_shutter.txt needs the CUDA build of spirula for --primitive 3dgut; "
+       "pass --rolling-shutter off to train with a global shutter"),
+    JA("rolling_shutter.txt を --primitive 3dgut で使うには CUDA 版の spirula が必要です。"
+       "グローバルシャッターで学習するには --rolling-shutter off を指定してください"),
+    ZH_HANS("在 --primitive 3dgut 下使用 rolling_shutter.txt 需要 CUDA 版本的 spirula；"
+            "如需按全局快门训练，请传入 --rolling-shutter off"),
+    ZH_HANT("在 --primitive 3dgut 下使用 rolling_shutter.txt 需要 CUDA 版本的 spirula；"
+            "如需按全域快門訓練，請傳入 --rolling-shutter off"),
+    KO("--primitive 3dgut 에서 rolling_shutter.txt 를 쓰려면 CUDA 빌드의 spirula가 "
+       "필요합니다. 글로벌 셔터로 학습하려면 --rolling-shutter off 를 주세요"),
+    DE("rolling_shutter.txt braucht für --primitive 3dgut den CUDA-Build von spirula; "
+       "--rolling-shutter off trainiert mit globalem Verschluss"),
+    FR("rolling_shutter.txt nécessite la version CUDA de spirula pour --primitive 3dgut ; "
+       "passez --rolling-shutter off pour un obturateur global"),
+    ES("rolling_shutter.txt requiere la compilación CUDA de spirula para --primitive "
+       "3dgut; use --rolling-shutter off para entrenar con obturador global"),
+    PT("rolling_shutter.txt exige a compilação CUDA do spirula para --primitive 3dgut; "
+       "use --rolling-shutter off para treinar com obturador global"),
+    IT("rolling_shutter.txt richiede la build CUDA di spirula per --primitive 3dgut; "
+       "usa --rolling-shutter off per addestrare con otturatore globale"),
+    NL("rolling_shutter.txt vereist de CUDA-build van spirula voor --primitive 3dgut; "
+       "geef --rolling-shutter off om met een globale sluiter te trainen"),
+    RU("для rolling_shutter.txt с --primitive 3dgut нужна сборка spirula с CUDA; "
+       "укажите --rolling-shutter off, чтобы обучать с глобальным затвором"),
+    TR("rolling_shutter.txt, --primitive 3dgut için spirula'nın CUDA derlemesini "
+       "gerektirir; küresel deklanşörle eğitmek için --rolling-shutter off verin"));
 SS_MSG(warn_init_ply_ignored,
     EN("warning: --resume restores the checkpoint's own splats, so --init-ply "
        "is ignored"),

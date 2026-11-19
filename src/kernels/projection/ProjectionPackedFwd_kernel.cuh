@@ -67,6 +67,7 @@ __global__ void projection_packed_mask_kernel(
             image_width, image_height,
         };
         cam.dist_coeffs = dist_coeffs_buffer.load<distortion>(cid);
+        cam.rs = dist_coeffs_buffer.rolling_shutter(cid);
 
         // Load splat
         // TODO: verify that SH is not loaded after compiler optimization
@@ -174,6 +175,7 @@ __global__ void projection_packed_fwd_kernel(
         image_width, image_height,
     };
     cam.dist_coeffs = dist_coeffs_buffer.load<distortion>(cid);
+    cam.rs = dist_coeffs_buffer.rolling_shutter(cid);
 
     // Load splat
     typename SplatPrimitive::World splat_world;

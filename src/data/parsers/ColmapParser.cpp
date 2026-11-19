@@ -710,6 +710,87 @@ static std::string find_colmap_recon(const std::string& dataset_dir,
     return {};
 }
 
+namespace {
+
+// <recon>/rolling_shutter.txt, one line per image (# comments):
+//   NAME SHUTTER QW QX QY QZ TX TY TZ QW QX QY QZ TX TY TZ
+// the world-to-camera poses of the first and last exposed row; images.txt holds the middle one.
+struct RollingShutterLine { int type; std::array<double, 4> q[2]; std::array<double, 3> t[2]; };
+
+std::map<std::string, RollingShutterLine> read_rolling_shutter(const std::string& recon_dir) {
+    std::map<std::string, RollingShutterLine> out;
+    const fs::path path = fs::path(recon_dir) / "rolling_shutter.txt";
+    std::error_code ec;
+    if (!fs::exists(path, ec)) return out;
+    std::ifstream in(path);
+    if (!in) throw std::runtime_error("ColmapParser: cannot read " + path.string());
+    static const std::map<std::string, int> kTypes = {
+        {"GLOBAL", 0}, {"ROLLING_TOP_TO_BOTTOM", 1}, {"ROLLING_LEFT_TO_RIGHT", 2},
+        {"ROLLING_BOTTOM_TO_TOP", 3}, {"ROLLING_RIGHT_TO_LEFT", 4},
+    };
+    std::string line;
+    int line_no = 0;
+    while (std::getline(in, line)) {
+        ++line_no;
+        const size_t first = line.find_first_not_of(" \t\r");
+        if (first == std::string::npos || line[first] == '#') continue;
+        std::istringstream ss(line);
+        std::string name, type;
+        RollingShutterLine e{};
+        ss >> name >> type;
+        for (int k = 0; k < 2; k++) {
+            for (double& v : e.q[k]) ss >> v;
+            for (double& v : e.t[k]) ss >> v;
+        }
+        const auto it = kTypes.find(type);
+        if (!ss || it == kTypes.end())
+            throw std::runtime_error("ColmapParser: " + path.string() + ":" +
+                                     std::to_string(line_no) +
+                                     ": expected NAME SHUTTER and two QW QX QY QZ TX TY TZ poses");
+        e.type = it->second;
+        for (auto& q : e.q) {
+            const double n = std::sqrt(q[0]*q[0] + q[1]*q[1] + q[2]*q[2] + q[3]*q[3]);
+            if (!(n > 0.0))
+                throw std::runtime_error("ColmapParser: " + path.string() + ":" +
+                                         std::to_string(line_no) + ": zero quaternion");
+            for (double& v : q) v /= n;
+        }
+        out[name] = e;
+    }
+    return out;
+}
+
+// One image's row: each endpoint as the delta D with T_row = D * T_mid (w2c),
+// so it survives any rigid change of the world frame.
+void rolling_shutter_row(const RollingShutterLine& e, const ColmapImage& im, float* row) {
+    row[0] = (float)e.type;
+    const std::array<double, 4>& m = im.qvec;
+    const double mn = std::sqrt(m[0]*m[0] + m[1]*m[1] + m[2]*m[2] + m[3]*m[3]);
+    const double mw = m[0] / mn, mx = -m[1] / mn, my = -m[2] / mn, mz = -m[3] / mn;
+    double prev[4] = {1.0, 0.0, 0.0, 0.0};
+    for (int k = 0; k < 2; k++) {
+        const auto& a = e.q[k];
+        double d[4] = {  // q_row * conj(q_mid)
+            a[0]*mw - a[1]*mx - a[2]*my - a[3]*mz,
+            a[0]*mx + a[1]*mw + a[2]*mz - a[3]*my,
+            a[0]*my - a[1]*mz + a[2]*mw + a[3]*mx,
+            a[0]*mz + a[1]*my - a[2]*mx + a[3]*mw,
+        };
+        if (d[0]*prev[0] + d[1]*prev[1] + d[2]*prev[2] + d[3]*prev[3] < 0.0)
+            for (double& v : d) v = -v;
+        std::copy(d, d + 4, prev);
+        double R[3][3];
+        qvec2rotmat({d[0], d[1], d[2], d[3]}, R);
+        float* o = row + 1 + 7 * k;
+        for (int r = 0; r < 4; r++) o[r] = (float)d[r];
+        for (int r = 0; r < 3; r++)
+            o[4 + r] = (float)(e.t[k][r] - (R[r][0] * im.tvec[0] + R[r][1] * im.tvec[1] +
+                                            R[r][2] * im.tvec[2]));
+    }
+}
+
+}  // namespace
+
 ParsedDataset parse_colmap_dataset(const std::string& dataset_dir,
                                     const DatasetParserConfig& cfg) {
     ColmapModelFmt fmt;
@@ -899,6 +980,12 @@ ParsedDataset parse_colmap_dataset(const std::string& dataset_dir,
 
     std::vector<std::string> mask_files(N), depth_files(N), normal_files(N);
     bool any_mask = false, any_depth = false, any_normal = false;
+    const std::map<std::string, RollingShutterLine> shutter =
+        cfg.rolling_shutter ? read_rolling_shutter(recon_dir)
+                            : std::map<std::string, RollingShutterLine>{};
+    std::vector<float> shutter_rows;
+    bool any_shutter = false;
+    if (!shutter.empty()) shutter_rows.assign((size_t)N * kRollingShutterParams, 0.0f);
 
     for (int64_t j = 0; j < N; j++) {
         const int64_t i = subset[j];
@@ -936,6 +1023,10 @@ ParsedDataset parse_colmap_dataset(const std::string& dataset_dir,
         if (any_redistort) ds.redistort[j] = bi.source;
 
         for (int k = 0; k < 12; k++) ds.c2w[j*12 + k] = (float)c2w_all[i*12 + k];
+        if (const auto rs = shutter.find(im.name); rs != shutter.end() && rs->second.type != 0) {
+            rolling_shutter_row(rs->second, im, &shutter_rows[(size_t)j * kRollingShutterParams]);
+            any_shutter = true;
+        }
 
         // Auxiliary supervision buffers, discovered by filename convention.
         mask_files[j]   = dsparse::find_aux_file(
@@ -951,6 +1042,7 @@ ParsedDataset parse_colmap_dataset(const std::string& dataset_dir,
     if (any_mask)   ds.mask_filenames   = std::move(mask_files);
     if (any_depth)  ds.depth_filenames  = std::move(depth_files);
     if (any_normal) ds.normal_filenames = std::move(normal_files);
+    if (any_shutter) ds.rolling_shutter = std::move(shutter_rows);
 
     // validation_fraction holds out part of the TRAIN set; the eval split is
     // already a held-out set, so it is all "train" from the DataManager's

@@ -64,6 +64,7 @@ __global__ void projection_fused_fwd_kernel(
         image_width, image_height,
     };
     cam.dist_coeffs = dist_coeffs_buffer.load<distortion>(cid);
+    cam.rs = dist_coeffs_buffer.rolling_shutter(cid);
 
     // Load splat
     typename SplatPrimitive::World splat_world;

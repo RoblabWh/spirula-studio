@@ -43,6 +43,9 @@ enum class CameraDistortionType {
 // Storage width of the per-camera coefficient row. Every tier reads a prefix of
 // it; the tail is zero. MUST match kCameraDistortionParams in Common.cuh.
 inline constexpr int kCameraDistortionParams = 8;
+// The optional rolling-shutter tail of a row; layout and values in Common.cuh.
+inline constexpr int kRollingShutterParams = 16;
+inline constexpr int kCameraRowWithShutter = kCameraDistortionParams + kRollingShutterParams;
 
 inline constexpr int camera_distortion_num_params(CameraDistortionType d) {
     return d == CameraDistortionType::None      ? 0 :

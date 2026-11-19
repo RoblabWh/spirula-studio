@@ -176,6 +176,7 @@ struct DecodedBatch {
     std::vector<float>     viewmats;
     std::vector<float>     intrins;
     std::vector<float>     dist_coeffs;
+    int                    dist_row = kCameraDistortionParams;   // or kCameraRowWithShutter
 
     // Per-camera post-split offset for bilagrid / per-image lookup. Length
     // = input B. bilagrid_cam_indices for the batch is built from this:

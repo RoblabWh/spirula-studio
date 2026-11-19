@@ -266,3 +266,34 @@ PostSplitCameras bake_post_split(const ParsedDataset& ds,
     }
     return out;
 }
+
+std::vector<float> camera_rows_with_shutter(const ParsedDataset& ds,
+                                            const PostSplitCameras& post,
+                                            int* applied, int* dropped) {
+    *applied = *dropped = 0;
+    const int64_t N = ds.num_cameras;
+    if ((int64_t)ds.rolling_shutter.size() != N * kRollingShutterParams)
+        return post.dist_coeffs;
+    std::vector<int> row_of((size_t)N, -1);
+    for (int64_t i = 0; i < N; i++) {
+        if (ds.rolling_shutter[(size_t)i * kRollingShutterParams] == 0.0f) continue;
+        const bool split = post.any_warp && post.K_per_camera[(size_t)i] != 1;
+        const bool redistort = !post.redistort_models.empty() &&
+                               post.redistort_models[(size_t)i] >= 0;
+        const bool turned = !ds.exif_quarter_turns.empty() &&
+                            ds.exif_quarter_turns[(size_t)i] % 4 != 0;
+        if (split || redistort || turned) { ++*dropped; continue; }
+        row_of[(size_t)i] = post.any_warp ? post.post_offsets[(size_t)i] : (int)i;
+        ++*applied;
+    }
+    if (*applied == 0) return post.dist_coeffs;
+    constexpr int W = kCameraRowWithShutter, D = kCameraDistortionParams;
+    std::vector<float> out((size_t)post.n_post * W, 0.0f);
+    for (int64_t j = 0; j < post.n_post; j++)
+        std::copy_n(&post.dist_coeffs[(size_t)j * D], D, &out[(size_t)j * W]);
+    for (int64_t i = 0; i < N; i++)
+        if (row_of[(size_t)i] >= 0)
+            std::copy_n(&ds.rolling_shutter[(size_t)i * kRollingShutterParams],
+                        kRollingShutterParams, &out[(size_t)row_of[(size_t)i] * W + D]);
+    return out;
+}
