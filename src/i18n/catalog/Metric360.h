@@ -23,6 +23,13 @@ SS_MSG_EN(opt_basalt, "Basalt checkout: build/basalt_vio and data/euroc_config.j
                       "(default ~/basalt)");
 SS_MSG_EN(opt_vio_launcher, "Command put in front of basalt_vio, e.g. \"distrobox enter ros2-22-04 --\"");
 SS_MSG_EN(opt_vio_lens, "Lenses for the odometry: both (default; needs the patched Basalt), cam0 or cam1 alone");
+SS_MSG_EN(opt_vio_flight, "Part of the recording the odometry runs on: auto (default) = the flight, "
+                          "found in the IMU, without the time on the ground; all = everything");
+SS_MSG_EN(opt_vio_imu_lowpass, "Low-pass the IMU for the odometry at this frequency (e.g. 50) against "
+                               "propeller vibration, with matching noise values; 0 (default) = raw");
+SS_MSG_EN(opt_vio_gyro_rest, "Gyro bias from the rest nearest the flight instead of the calibration's");
+SS_MSG_EN(opt_vio_init_gravity, "Seconds of accelerometer averaged for the initial gravity; 0 (default) "
+                                "= one sample. Needs Basalt with basalt-patches/0002");
 SS_MSG_EN(opt_sdk, "Folder of the Insta360 MediaSDK (bin/MediaSDKTest, lib/), installed by you: "
                    "it is not shipped with Spirula Studio");
 SS_MSG_EN(opt_sdk_launcher, "Command put in front of MediaSDKTest, e.g. a distrobox with the "
@@ -64,7 +71,14 @@ SS_MSG_EN(err_no_sdk, "no Insta360 MediaSDK at {0} (bin/MediaSDKTest): it is not
                       "its folder with --insta360-sdk");
 SS_MSG_EN(exported, "[metric360] {0}: {1} frames");
 SS_MSG_EN(exported_done, "[metric360] exported {0} + {1} frames and {2} IMU samples");
+SS_MSG_EN(flight, "[metric360] flight from {0} s to {1} s of the recording (IMU); the odometry "
+                  "runs on these {2} frames");
+SS_MSG_EN(no_flight, "[metric360] no flight in the IMU (the drone never shook for a second); the "
+                     "odometry runs on the whole recording");
 SS_MSG_EN(masked, "[metric360] masked {0} of {1} frames for the odometry");
+SS_MSG_EN(imu_lowpass, "[metric360] IMU low-passed at {0} Hz for the odometry (propeller vibration)");
+SS_MSG_EN(gyro_bias, "[metric360] gyro bias from {0} s at rest: {1} {2} {3} rad/s");
+SS_MSG_EN(no_rest, "[metric360] the IMU never rests for {0} s; the gyro bias stays the calibration's");
 SS_MSG_EN(keyframes, "[metric360] {0} keyframes over {1} s");
 SS_MSG_EN(stitched, "[metric360] stitched {0} of {1} keyframes");
 SS_MSG_EN(sdk_hung, "[metric360] the MediaSDK wrote every keyframe but did not exit; stopped after {0} s");

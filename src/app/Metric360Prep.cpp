@@ -18,7 +18,9 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
 #include <regex>
+#include <sstream>
 #include <stdexcept>
 #include <thread>
 
@@ -34,6 +36,12 @@ using spirula::i18n::format;
 // Allan figures (insv_imu_viz OpenVINS runs on the race track and the tunnel).
 constexpr double kGyroNoise = 3.5e-3, kAccelNoise = 6.0e-2;
 constexpr double kGyroWalk = 1.0e-4, kAccelWalk = 3.0e-3;
+// Low-passed: 25-45 Hz densities in four SMO 360 flights, accel 0.05-0.14, gyro
+// 0.002-0.017. Raw, >90% of the shaking lies above 100 Hz.
+constexpr double kGyroNoiseLowpassed = 6.0e-3, kAccelNoiseLowpassed = 1.0e-1;
+// Rest: accel / gyro std (summed over the axes, 1 s windows) below these; still
+// SMO 360 seconds measure 0.02-0.07 and 0.004-0.007, flight 1 and up.
+constexpr double kRestAccelStd = 0.3, kRestGyroStd = 0.03, kRestMinS = 2.0;
 
 // The rotation the MediaSDK (optflow, FlowState off) puts its sphere in against
 // the SMO 360 / ONE R IMU: measured on four recordings, all within 0.1 deg.
@@ -85,6 +93,117 @@ std::vector<std::pair<long long, std::string>> readCamCsv(const fs::path& p) {
         rows.emplace_back(std::stoll(line.substr(0, c)), name);
     }
     return rows;
+}
+
+struct ImuRow {
+    long long t_ns;
+    double v[6];   // gyro xyz [rad/s], accel xyz [m/s^2]
+};
+
+std::vector<ImuRow> readImuCsv(const fs::path& p) {
+    std::ifstream f(p);
+    std::vector<ImuRow> rows;
+    std::string line;
+    while (std::getline(f, line)) {
+        if (line.empty() || line[0] == '#') continue;
+        std::istringstream ss(line);
+        std::string cell;
+        ImuRow r{};
+        int k = 0;
+        while (k < 7 && std::getline(ss, cell, ',')) {
+            if (k == 0) r.t_ns = std::stoll(cell);
+            else r.v[k - 1] = std::stod(cell);
+            k++;
+        }
+        if (k == 7) rows.push_back(r);
+    }
+    return rows;
+}
+
+// 4th-order Butterworth, run forward and backward so the odometry sees no delay.
+// A gap over 20 ms starts a new run.
+void lowpassZeroPhase(std::vector<ImuRow>& rows, double fc) {
+    if (rows.size() < 2 || fc <= 0) return;
+    std::vector<long long> dts;
+    for (size_t i = 1; i < rows.size(); i++) dts.push_back(rows[i].t_ns - rows[i - 1].t_ns);
+    std::nth_element(dts.begin(), dts.begin() + dts.size() / 2, dts.end());
+    const double fs = 1e9 / (double)dts[dts.size() / 2];
+    if (fc >= 0.45 * fs) return;
+    const double K = std::tan(M_PI * fc / fs);
+    struct Biquad { double b0, b1, b2, a1, a2; };
+    Biquad sos[2];
+    const double Qs[2] = {1 / (2 * std::cos(M_PI / 8)), 1 / (2 * std::cos(3 * M_PI / 8))};
+    for (int s = 0; s < 2; s++) {
+        const double Q = Qs[s], n = 1 / (1 + K / Q + K * K);
+        sos[s] = {K * K * n, 2 * K * K * n, K * K * n, 2 * (K * K - 1) * n, (1 - K / Q + K * K) * n};
+    }
+    auto pass = [&](size_t a, size_t b, int dir) {   // [a, b), dir +1 or -1
+        for (int c = 0; c < 6; c++)
+            for (const Biquad& q : sos) {
+                const size_t first = dir > 0 ? a : b - 1;
+                double x1 = rows[first].v[c], x2 = x1, y1 = x1, y2 = x1;   // steady state: no start transient
+                for (size_t k = 0; k < b - a; k++) {
+                    double& x = rows[dir > 0 ? a + k : b - 1 - k].v[c];
+                    const double y = q.b0 * x + q.b1 * x1 + q.b2 * x2 - q.a1 * y1 - q.a2 * y2;
+                    x2 = x1, x1 = x, y2 = y1, y1 = y;
+                    x = y;
+                }
+            }
+    };
+    size_t a = 0;
+    for (size_t i = 1; i <= rows.size(); i++)
+        if (i == rows.size() || rows[i].t_ns - rows[i - 1].t_ns > 20000000) {
+            if (i - a > 8) {
+                pass(a, i, +1);
+                pass(a, i, -1);
+            }
+            a = i;
+        }
+}
+
+// Mean gyro over the rest (>= kRestMinS) nearest to t_ns; false if the IMU never rests.
+bool gyroBiasAtRest(const std::vector<ImuRow>& rows, long long t_ns, double bias[3], double& rest_s) {
+    struct Win { long long t0, t1; long n; double s[6], q[6]; };
+    std::vector<Win> win;
+    for (const ImuRow& r : rows) {
+        if (win.empty() || r.t_ns - win.back().t0 >= 1000000000LL) win.push_back({r.t_ns, r.t_ns, 0, {}, {}});
+        Win& w = win.back();
+        w.t1 = r.t_ns;
+        w.n++;
+        for (int c = 0; c < 6; c++) w.s[c] += r.v[c], w.q[c] += r.v[c] * r.v[c];
+    }
+    auto still = [&](const Win& w) {
+        if (w.n < 100) return false;
+        double sg = 0, sa = 0;
+        for (int c = 0; c < 6; c++) {
+            const double m = w.s[c] / w.n, sd = std::sqrt(std::max(0.0, w.q[c] / w.n - m * m));
+            (c < 3 ? sg : sa) += sd;
+        }
+        return sg < kRestGyroStd && sa < kRestAccelStd;
+    };
+    const size_t need = (size_t)std::ceil(kRestMinS);
+    long long best_dist = -1;
+    size_t best_a = 0, best_b = 0;
+    for (size_t i = 0; i < win.size();) {
+        if (!still(win[i])) { i++; continue; }
+        size_t j = i;
+        while (j < win.size() && still(win[j])) j++;
+        if (j - i >= need) {
+            const long long d = t_ns < win[i].t0 ? win[i].t0 - t_ns : t_ns > win[j - 1].t1 ? t_ns - win[j - 1].t1 : 0;
+            if (best_dist < 0 || d < best_dist) best_dist = d, best_a = i, best_b = j;
+        }
+        i = j;
+    }
+    if (best_dist < 0) return false;
+    long n = 0;
+    double s[3] = {0, 0, 0};
+    for (size_t i = best_a; i < best_b; i++) {
+        n += win[i].n;
+        for (int c = 0; c < 3; c++) s[c] += win[i].s[c];
+    }
+    for (int c = 0; c < 3; c++) bias[c] = s[c] / n;
+    rest_s = (win[best_b - 1].t1 - win[best_a].t0) * 1e-9;
+    return true;
 }
 
 double sharpness(const fs::path& png) {
@@ -194,6 +313,66 @@ void m360_export_euroc(const M360Recording& rec, const std::string& vio_s, int w
     log(format(MM::exported_done, {counts[0], counts[1], (long long)tel.gyro.size()}));
 }
 
+M360FlightWindow m360_flight_window(const std::string& imu_csv, double window_s, double threshold,
+                                    double min_s) {
+    // Per window: count, sum and sum of squares of the three accelerations.
+    struct Acc { long n = 0; double s[3] = {0, 0, 0}, q[3] = {0, 0, 0}; };
+    std::vector<Acc> win;
+    std::ifstream f(imu_csv);
+    std::string line;
+    long long first = -1;
+    const double w_ns = window_s * 1e9;
+    while (std::getline(f, line)) {
+        if (line.empty() || line[0] == '#') continue;
+        double v[7];
+        std::istringstream ss(line);
+        std::string cell;
+        int k = 0;
+        while (k < 7 && std::getline(ss, cell, ',')) v[k++] = std::stod(cell);
+        if (k < 7) continue;
+        const long long t = (long long)v[0];
+        if (first < 0) first = t;
+        const size_t i = (size_t)((t - first) / w_ns);
+        if (i >= win.size()) win.resize(i + 1);
+        win[i].n++;
+        for (int a = 0; a < 3; a++) {
+            win[i].s[a] += v[4 + a];
+            win[i].q[a] += v[4 + a] * v[4 + a];
+        }
+    }
+    std::vector<bool> shaking(win.size(), false);
+    for (size_t i = 0; i < win.size(); i++) {
+        if (win[i].n < 10) continue;   // a gap in the IMU says nothing
+        double var = 0;
+        for (int a = 0; a < 3; a++) {
+            const double m = win[i].s[a] / win[i].n;
+            var += std::max(0.0, win[i].q[a] / win[i].n - m * m);
+        }
+        shaking[i] = std::sqrt(var) > threshold;
+    }
+    const size_t need = std::max<size_t>(1, (size_t)std::ceil(min_s / window_s));
+    auto run = [&](size_t i) {   // windows i .. i+need-1 all shaking
+        if (i + need > shaking.size()) return false;
+        for (size_t j = i; j < i + need; j++)
+            if (!shaking[j]) return false;
+        return true;
+    };
+    M360FlightWindow fw;
+    size_t a = 0, b = 0;
+    bool any = false;
+    for (size_t i = 0; i < shaking.size(); i++)
+        if (run(i)) {
+            if (!any) a = i;
+            b = i + need;   // one past the last shaking window
+            any = true;
+        }
+    if (!any) return fw;
+    fw.found = true;
+    fw.t0_ns = first + (long long)std::llround(a * w_ns);
+    fw.t1_ns = first + (long long)std::llround(b * w_ns);
+    return fw;
+}
+
 int m360_run_basalt(const M360BasaltOptions& opt, const M360Log& log) {
     const fs::path vio(opt.vio);
     // "both": the two lenses as two cameras without a shared view (patched Basalt,
@@ -206,7 +385,32 @@ int m360_run_basalt(const M360BasaltOptions& opt, const M360Log& log) {
     fs::remove_all(out);
     for (const char* c : {"cam0", "cam1"}) fs::create_directories(out / "mav0" / c / "data");
     fs::create_directories(out / "mav0" / "imu0");
-    fs::copy_file(vio / "euroc" / "mav0" / "imu0" / "data.csv", out / "mav0" / "imu0" / "data.csv");
+    // The flight window below reads the raw export: it detects the shaking this removes.
+    std::vector<ImuRow> imu = readImuCsv(vio / "euroc" / "mav0" / "imu0" / "data.csv");
+    if (imu.empty()) throw std::runtime_error(opt.vio + ": no IMU in the export");
+    const M360FlightWindow fw = opt.flight_only ? m360_flight_window((vio / "euroc" / "mav0" / "imu0" / "data.csv").string())
+                                                : M360FlightWindow{};
+    double gyro_bias[3], rest_s = 0;
+    const bool rest = opt.gyro_bias_at_rest &&
+                      gyroBiasAtRest(imu, fw.found ? fw.t0_ns : imu.front().t_ns, gyro_bias, rest_s);
+    lowpassZeroPhase(imu, opt.imu_lowpass_hz);
+    {
+        std::ofstream o(out / "mav0" / "imu0" / "data.csv", std::ios::trunc);
+        o << "#timestamp [ns],w_RS_S_x [rad s^-1],w_RS_S_y [rad s^-1],w_RS_S_z [rad s^-1],"
+             "a_RS_S_x [m s^-2],a_RS_S_y [m s^-2],a_RS_S_z [m s^-2]\n";
+        o.precision(9);
+        for (const ImuRow& r : imu) {
+            o << r.t_ns;
+            for (double x : r.v) o << ',' << x;
+            o << '\n';
+        }
+        if (!o) throw std::runtime_error("cannot write " + (out / "mav0" / "imu0" / "data.csv").string());
+    }
+    if (opt.imu_lowpass_hz > 0) {
+        char hz[32];
+        std::snprintf(hz, sizeof hz, "%g", opt.imu_lowpass_hz);
+        log(format(MM::imu_lowpass, {hz}));
+    }
 
     // The lenses at the export's width; IMU noise for flight; the time offset
     // goes into the stamps, since basalt_vio does not apply it.
@@ -249,10 +453,24 @@ int m360_run_basalt(const M360BasaltOptions& opt, const M360Log& log) {
     member(v, "T_imu_cam")->arr = Ts;
     member(v, "resolution")->arr = ress;
     member(v, "vignette")->arr.clear();
-    *member(v, "gyro_noise_std") = array3(kGyroNoise);
-    *member(v, "accel_noise_std") = array3(kAccelNoise);
+    const bool lowpassed = opt.imu_lowpass_hz > 0;
+    *member(v, "gyro_noise_std") = array3(lowpassed ? kGyroNoiseLowpassed : kGyroNoise);
+    *member(v, "accel_noise_std") = array3(lowpassed ? kAccelNoiseLowpassed : kAccelNoise);
     *member(v, "gyro_bias_std") = array3(kGyroWalk);
     *member(v, "accel_bias_std") = array3(kAccelWalk);
+    // The SMO 360's gyro bias moves by up to 0.013 rad/s against its calibration.
+    if (rest) {
+        JsonValue& gb = *member(v, "calib_gyro_bias");
+        for (int c = 0; c < 3 && c < (int)gb.arr.size(); c++) gb.arr[c] = number(gyro_bias[c]);
+        char s[4][32];
+        std::snprintf(s[0], sizeof s[0], "%.0f", rest_s);
+        for (int c = 0; c < 3; c++) std::snprintf(s[c + 1], sizeof s[c + 1], "%.4f", gyro_bias[c]);
+        log(format(MM::gyro_bias, {s[0], s[1], s[2], s[3]}));
+    } else if (opt.gyro_bias_at_rest) {
+        char s[32];
+        std::snprintf(s, sizeof s, "%.0f", kRestMinS);
+        log(format(MM::no_rest, {s}));
+    }
     const long long dt_ns = (long long)member(v, "cam_time_offset_ns")->as_double();
     *member(v, "cam_time_offset_ns") = number(0);
     writeJson(out / "calibration.json", cal);
@@ -268,6 +486,7 @@ int m360_run_basalt(const M360BasaltOptions& opt, const M360Log& log) {
         *member(c, "config.optical_flow_non_overlapping") = boolean(true);
         *member(c, "config.optical_flow_min_mean") = number(0.04);
     }
+    if (opt.init_gravity_s > 0) *member(c, "config.vio_init_gravity_window") = number(opt.init_gravity_s);
     writeJson(out / "config.json", conf);
 
     // Beyond theta the lens sees the other half of the sphere through its rim;
@@ -312,25 +531,59 @@ int m360_run_basalt(const M360BasaltOptions& opt, const M360Log& log) {
     // folder. Both exports share the stamps (frame k at k / fps + t_shift); a frame
     // missing in one lens is left out. With one lens, cam1 holds a copy that is not used.
     const std::string src[2] = {"cam" + std::to_string(lenses[0]), "cam" + std::to_string(lenses.back())};
-    const auto rows = readCamCsv(vio / "euroc" / "mav0" / src[0] / "data.csv");
+    auto rows = readCamCsv(vio / "euroc" / "mav0" / src[0] / "data.csv");
+    if (fw.found) {
+        // Camera and IMU stamps share the export's clock (PTS + t_shift).
+        std::vector<std::pair<long long, std::string>> in;
+        for (const auto& r : rows)
+            if (r.first >= fw.t0_ns && r.first <= fw.t1_ns) in.push_back(r);
+        rows.swap(in);
+        const double shift = ex.get_double("t_shift_s", 10.0);
+        char t0[32], t1[32];
+        std::snprintf(t0, sizeof t0, "%.1f", fw.t0_ns * 1e-9 - shift);
+        std::snprintf(t1, sizeof t1, "%.1f", fw.t1_ns * 1e-9 - shift);
+        log(format(MM::flight, {t0, t1, (long long)rows.size()}));
+    } else if (opt.flight_only) {
+        log(MM::no_flight.get());
+    }
     std::ofstream csv0(out / "mav0" / "cam0" / "data.csv"), csv1(out / "mav0" / "cam1" / "data.csv");
     csv0 << "#timestamp [ns],filename\n";
     csv1 << "#timestamp [ns],filename\n";
-    long long done = 0;
-    for (const auto& [t, name] : rows) {
+    // Every frame is masked on its own: spread them over the cores (one core
+    // took ~75 s per 1000 frames with both lenses), then write the lists in order.
+    std::vector<char> written(rows.size(), 0);
+    std::atomic<size_t> next{0};
+    std::atomic<long long> done{0};
+    std::mutex log_mu;
+    auto worker = [&] {
         std::vector<uint8_t> o[2];
-        int w = 0, h = 0;
-        bool ok = true;
-        for (size_t j = 0; j < lens.size() && ok; j++)
-            ok = mask(vio / "euroc" / "mav0" / src[j] / "data" / name, lens[j], o[j], w, h);
-        if (!ok) continue;
-        if (lens.size() == 1) o[1] = o[0];
-        for (int j = 0; j < 2; j++)
-            stbi_write_png((out / "mav0" / (j ? "cam1" : "cam0") / "data" / name).string().c_str(), w, h, 1,
-                           o[j].data(), w);
-        csv0 << t + dt_ns << ',' << name << '\n';
-        csv1 << t + dt_ns << ',' << name << '\n';
-        if (++done % 1000 == 0) log(format(MM::masked, {done, (long long)rows.size()}));
+        for (size_t r; (r = next.fetch_add(1)) < rows.size();) {
+            const std::string& name = rows[r].second;
+            int w = 0, h = 0;
+            bool ok = true;
+            for (size_t j = 0; j < lens.size() && ok; j++)
+                ok = mask(vio / "euroc" / "mav0" / src[j] / "data" / name, lens[j], o[j], w, h);
+            if (ok) {
+                for (int j = 0; j < 2; j++)
+                    stbi_write_png((out / "mav0" / (j ? "cam1" : "cam0") / "data" / name).string().c_str(), w, h,
+                                   1, o[lens.size() == 1 ? 0 : j].data(), w);
+                written[r] = 1;
+            }
+            const long long d = ++done;
+            if (d % 1000 == 0) {
+                std::lock_guard<std::mutex> lk(log_mu);
+                log(format(MM::masked, {d, (long long)rows.size()}));
+            }
+        }
+    };
+    const unsigned n_threads = std::max(1u, std::min(32u, std::thread::hardware_concurrency()));
+    std::vector<std::thread> pool;
+    for (unsigned i = 0; i < n_threads; i++) pool.emplace_back(worker);
+    for (auto& th : pool) th.join();
+    for (size_t r = 0; r < rows.size(); r++) {
+        if (!written[r]) continue;
+        csv0 << rows[r].first + dt_ns << ',' << rows[r].second << '\n';
+        csv1 << rows[r].first + dt_ns << ',' << rows[r].second << '\n';
     }
     csv0.close();
     csv1.close();

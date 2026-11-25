@@ -29,6 +29,16 @@ void m360_export_euroc(const M360Recording& rec, const std::string& vio, int wid
                        const std::string& ffmpeg, const M360Log& log,
                        const std::atomic<bool>* cancel = nullptr);
 
+// The flight in the IMU: first to last stretch of `min_s` whose acceleration spread
+// over `window_s` exceeds `threshold` (ground ~0.01-0.5 m/s^2, air 3-10). On the
+// ground Basalt integrates the motor shaking into hundreds of metres of drift.
+struct M360FlightWindow {
+    bool found = false;
+    long long t0_ns = 0, t1_ns = 0;
+};
+M360FlightWindow m360_flight_window(const std::string& imu_csv, double window_s = 0.5,
+                                    double threshold = 1.5, double min_s = 1.0);
+
 // Basalt VIO on both lenses as two cameras without a shared view (needs the
 // patched Basalt: optical_flow_non_overlapping), or on one lens alone (mono);
 // pre-masked beyond `theta_deg`, stamps moved by the calibration's time offset.
@@ -36,10 +46,16 @@ struct M360BasaltOptions {
     std::string vio;           // the export above
     std::string calibration;   // Basalt calibration.json of the camera
     std::string lens = "both";   // "both", "cam0" (lens 10) or "cam1" (lens 00)
+    bool flight_only = true;     // odometry on the flight only (m360_flight_window), not on the ground
     double theta_deg = 70;
     std::string basalt_vio = "basalt_vio";   // the executable, as the launcher sees it
     std::string launcher;      // prefix, e.g. "distrobox enter ros2-22-04 --"; empty = direct
     std::string config;        // Basalt's euroc_config.json to start from; empty = built in
+    // Off by default: on four SMO 360 flights none of these made the odometry
+    // reliably better, and the low-pass with the gravity window diverged on two.
+    double imu_lowpass_hz = 0;      // zero-phase Butterworth on the IMU Basalt reads; 0 = raw
+    bool gyro_bias_at_rest = false; // gyro bias from the rest nearest the flight
+    double init_gravity_s = 0;      // initial gravity averaged over this (basalt-patches/0002)
 };
 // Writes <vio>/basalt/<lens>/ and runs it; the trajectory (TUM, stamps = PTS +
 // t_shift + time offset) lands in <vio>/trajectory.txt. Returns the exit code.

@@ -58,6 +58,10 @@ void usage() {
     help_row("--basalt <dir>", MM::opt_basalt.get());
     help_row("--vio-launcher <cmd>", MM::opt_vio_launcher.get());
     help_row("--vio-lens both|cam0|cam1", MM::opt_vio_lens.get());
+    help_row("--vio-flight auto|all", MM::opt_vio_flight.get());
+    help_row("--vio-imu-lowpass <hz>", MM::opt_vio_imu_lowpass.get());
+    help_row("--vio-gyro-rest", MM::opt_vio_gyro_rest.get());
+    help_row("--vio-init-gravity <s>", MM::opt_vio_init_gravity.get());
     help_row("--mask <file>", MM::opt_mask.get());
     help_row("--rs-calib <file>", MM::opt_rs_calib.get());
     help_row("--colmap <exe>", MM::opt_colmap.get());
@@ -162,6 +166,9 @@ int spirula_metric360_main(int argc, char** argv) {
     std::string basalt = (fs::path(spirula_home()) / "basalt").string(), vio_launcher, sdk, sdk_launcher;
     std::string vio_lens = "both", mode = "fisheye", mask, rs_calib, colmap = "colmap", colmap_launcher;
     bool mask_set = false, rs_set = false;
+    bool vio_flight_only = true;
+    double vio_imu_lowpass = 0, vio_init_gravity = 0;
+    bool vio_gyro_rest = false;
     double time_add = 10.0, max_depth = 20.0, step_m = 1.0, step_deg = 15.0;
     bool time_add_set = false;
     bool train = false, redo = false;
@@ -181,6 +188,14 @@ int spirula_metric360_main(int argc, char** argv) {
             else if (a == "--basalt") basalt = next();
             else if (a == "--vio-launcher") vio_launcher = next();
             else if (a == "--vio-lens") vio_lens = next();
+            else if (a == "--vio-flight") {
+                const std::string v = next();
+                if (v != "auto" && v != "all") throw std::runtime_error("--vio-flight: auto or all");
+                vio_flight_only = v == "auto";
+            }
+            else if (a == "--vio-imu-lowpass") vio_imu_lowpass = std::stod(next());
+            else if (a == "--vio-gyro-rest") vio_gyro_rest = true;
+            else if (a == "--vio-init-gravity") vio_init_gravity = std::stod(next());
             else if (a == "--mode") mode = next();
             else if (a == "--mask") mask = next(), mask_set = true;
             else if (a == "--rs-calib") rs_calib = next(), rs_set = true;
@@ -276,6 +291,10 @@ int spirula_metric360_main(int argc, char** argv) {
                 o.config = (fs::path(basalt) / "data" / "euroc_config.json").string();
                 o.launcher = vio_launcher;
                 o.lens = vio_lens;
+                o.flight_only = vio_flight_only;
+                o.imu_lowpass_hz = vio_imu_lowpass;
+                o.gyro_bias_at_rest = vio_gyro_rest;
+                o.init_gravity_s = vio_init_gravity;
                 return app::m360_run_basalt(o, say);
             });
             trajectory = (vio / "trajectory.txt").string();
