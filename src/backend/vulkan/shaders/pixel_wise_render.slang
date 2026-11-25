@@ -170,7 +170,7 @@ void working_to_display_fwd(uint3 wg: SV_GroupID, uint tid: SV_GroupThreadID,
 
 static const int D2N_TILE = 16;
 
-struct DepthToNormalParams {  // 52 bytes: pushed directly
+struct DepthToNormalParams {  // 56 bytes: pushed directly
     float4* intrins;      // [B]
     float* dist_coeffs;   // [B,8] or null
     float* depths;        // [B,H,W,1]
@@ -180,6 +180,7 @@ struct DepthToNormalParams {  // 52 bytes: pushed directly
     uint32_t B;
     uint32_t is_ray_depth;
     int camera_model;
+    uint32_t dist_stride;
 };
 
 groupshared float3 _d2n_points[(D2N_TILE + 2) * (D2N_TILE + 2)];
@@ -191,7 +192,7 @@ void _d2n_fill_apron<D : ICameraDistortion>(DepthToNormalParams p, uint bid,
                                             uint2 tile0, uint tid,
                                             float4 intrin) {
     float dist[D.kNumParams];
-    load_dist_coeffs<D>(p.dist_coeffs, bid, dist);
+    load_dist_coeffs<D>(p.dist_coeffs, p.dist_stride, bid, dist);
     for (uint k = tid; k < uint((D2N_TILE + 2) * (D2N_TILE + 2)); k += 256) {
         int it = int(k % (D2N_TILE + 2)), jt = int(k / (D2N_TILE + 2));
         int ig = int(tile0.x) + it - 1;

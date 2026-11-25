@@ -214,7 +214,7 @@ bool _wp_proj<D : ICameraDistortion>(int camera_model, float3 raydir,
                                      float4 intrin, float* dist_coeffs,
                                      int bid, out float2 uv) {
     float dc[D.kNumParams];
-    load_dist_coeffs<D>(dist_coeffs, uint(bid), dc);
+    load_dist_coeffs<D>(dist_coeffs, kDistCoeffRow, uint(bid), dc);
     if (camera_model == int(CameraModelType::FISHEYE))
         return fisheye_proj<D, false>(raydir, intrin, dc, uv);
     if (camera_model == int(CameraModelType::EQUISOLID))
@@ -610,7 +610,7 @@ bool _rd_lookup<D : ICameraDistortion>(float* intrins, float* dist_coeffs,
     float2 uv = float2(((float(i) + 0.5f) / scale_out.x - intrin.z) / intrin.x,
                        ((float(j) + 0.5f) / scale_out.y - intrin.w) / intrin.y);
     float dc[D.kNumParams];
-    load_dist_coeffs<D>(dist_coeffs, uint(bid), dc);
+    load_dist_coeffs<D>(dist_coeffs, kDistCoeffRow, uint(bid), dc);
     float3 raydir;
     if (!unproject_point<D>(uv, camera_model, dc, raydir))
         return false;

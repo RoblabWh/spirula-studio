@@ -16,9 +16,9 @@ struct PackedMaskParams {
     uint64_t means, quats, scales, opacities;
     uint64_t viewmats, intrins, dist_coeffs;
     uint64_t out_bits, out_counts;
-    uint32_t C, N, width, height, wgs_per_row;
+    uint32_t C, N, width, height, wgs_per_row, dist_stride;
 };
-static_assert(sizeof(PackedMaskParams) == 9 * 8 + 5 * 4 + 4 /*pad*/,
+static_assert(sizeof(PackedMaskParams) == 9 * 8 + 6 * 4,
               "params layout must match the slang struct");
 
 // Mirrors PackedFwdParams in shaders/projection_fwd.slang.
@@ -34,9 +34,9 @@ struct PackedFwdParams {
     uint32_t sh_stride;
     uint32_t C, N, width, height, wgs_per_row;
     uint32_t num_sh_buffer;
-    uint32_t sb_base;
+    uint32_t sb_base, dist_stride, _pad0;
 };
-static_assert(sizeof(PackedFwdParams) == 20 * 8 + 8 * 4,
+static_assert(sizeof(PackedFwdParams) == 20 * 8 + 10 * 4,
               "params layout must match the slang struct");
 
 using vkk::resolve_sh_quant;
@@ -95,6 +95,7 @@ launch_projection_packed_vk(
     mp.viewmats = std::get<0>(viewmats);
     mp.intrins = std::get<0>(intrins);
     mp.dist_coeffs = vkk::or_fallback(std::get<0>(dist_coeffs));
+    mp.dist_stride = vkk::dist_stride(dist_coeffs);
     mp.out_bits = (uint64_t)mask_bits.data_ptr();
     mp.out_counts = (uint64_t)block_counts.data_ptr();
     mp.C = C;
@@ -148,6 +149,7 @@ launch_projection_packed_vk(
         p.viewmats = mp.viewmats;
         p.intrins = mp.intrins;
         p.dist_coeffs = mp.dist_coeffs;
+        p.dist_stride = mp.dist_stride;
         p.mask_bits = (uint64_t)mask_bits.data_ptr();
         p.block_scan = (uint64_t)block_scan.data_ptr();
         p.out_camera_ids = (uint64_t)camera_ids.data_ptr();

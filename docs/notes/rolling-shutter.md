@@ -1,4 +1,4 @@
-# Rolling shutter (3DGUT, CUDA)
+# Rolling shutter (3DGUT)
 
 A rolling-shutter camera exposes its rows one after another, so a moving
 camera sees each row from a slightly different pose. `--primitive 3dgut`
@@ -34,22 +34,22 @@ distortion row (`kCameraRowWithShutter` in `core/Common.cuh`), which is how it
 reaches every kernel through the existing per-camera plumbing, sub-batching
 included. A run without the file keeps 8-float rows and is unchanged.
 
-- **Raster forward and backward** (`RasterizationEval3D*_kernel.cuh`): each
-  pixel's ray uses the pose at its relative frame time `s` (row / (H - 1) for
-  top-to-bottom, as gsplat's `shutter_relative_frame_time`): rotation slerped,
-  translation lerped between the two endpoint poses. 3DGUT's gradients flow
+- **Raster forward and backward** (`RasterizationEval3D*_kernel.cuh`, Vulkan
+  `rasterize_{fwd,bwd}.slang`): each pixel's ray uses the pose at its relative
+  frame time `s` (row / (H - 1) for top-to-bottom, as gsplat's
+  `shutter_relative_frame_time`): rotation slerped, translation lerped between
+  the two endpoint poses. 3DGUT's gradients flow
   through these world-space rays, so the backward is exact for the
   interpolated pose.
 - **Projection** (`Vanilla3DGUT::project`) only decides culling, tiles and
   depth order. It projects at the mid, first and last pose and widens the
   footprint to the union AABB and a conservative ellipse
-  (`rs_merge_footprints`, `core/RollingShutter.cuh`). Depth, SH view
+  (`rs_merge_footprints`, `core/RollingShutter.cuh`; Vulkan
+  `src/backend/vulkan/shaders/rolling_shutter.slang`). Depth, SH view
   direction and the projection backward use the mid pose.
 
 ## Limits
 
-- CUDA only. The Vulkan build refuses a 3dgut run that would use the file
-  (`--rolling-shutter off` trains it with a global shutter).
 - Other primitives ignore the file with a warning.
 - Cameras split into pinhole faces, re-distorted, or turned by EXIF train
   with a global shutter (their readout direction no longer matches the

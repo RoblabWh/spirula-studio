@@ -31,7 +31,7 @@ struct ProjectionBwd3dgsParams {
     uint32_t width, height;
     uint32_t wgs_per_row;
     uint32_t num_sh_buffer;
-    uint32_t sb_base, _pad0;
+    uint32_t sb_base, dist_stride;
 };
 static_assert(sizeof(ProjectionBwd3dgsParams) == 22 * 8 + 8 + 10 * 4,
               "params layout must match the slang struct");
@@ -51,7 +51,7 @@ struct ProjectionBwd3dgutParams {
     uint32_t width, height;
     uint32_t wgs_per_row;
     uint32_t num_sh_buffer;
-    uint32_t sb_base, _pad0;
+    uint32_t sb_base, dist_stride;
 };
 static_assert(sizeof(ProjectionBwd3dgutParams) == 22 * 8 + 8 + 10 * 4,
               "params layout must match the slang struct");
@@ -133,6 +133,7 @@ void launch_projection_bwd_vk(
         p.viewmats = std::get<0>(viewmats);
         p.intrins = std::get<0>(intrins);
         p.dist_coeffs = vkk::or_fallback(std::get<0>(dist_coeffs));
+        p.dist_stride = vkk::dist_stride(dist_coeffs);
         p.camera_ids = vkk::or_fallback((uint64_t)camera_ids.data_ptr());
         p.gaussian_ids = vkk::or_fallback((uint64_t)gaussian_ids.data_ptr());
         p.aabb = vkk::or_fallback((uint64_t)aabb.data_ptr());
@@ -172,6 +173,7 @@ void launch_projection_bwd_vk(
         p.viewmats = std::get<0>(viewmats);
         p.intrins = std::get<0>(intrins);
         p.dist_coeffs = vkk::or_fallback(std::get<0>(dist_coeffs));
+        p.dist_stride = vkk::dist_stride(dist_coeffs);
         p.camera_ids = vkk::or_fallback((uint64_t)camera_ids.data_ptr());
         p.gaussian_ids = vkk::or_fallback((uint64_t)gaussian_ids.data_ptr());
         p.aabb = vkk::or_fallback((uint64_t)aabb.data_ptr());

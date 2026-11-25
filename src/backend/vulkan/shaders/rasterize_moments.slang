@@ -66,10 +66,13 @@ struct RasterMomentsParams {
     uint32_t tile_width;
     uint32_t tile_height;
     uint32_t macro_log2;
+    uint32_t dist_stride;
+    uint32_t _pad0;
 };
 
 #define _rm_ray(D)                                                    \
-    ray_ok = pixel_ray<D>(p.dist_coeffs, image_id, kCameraModel,      \
+    ray_ok = pixel_ray<D>(p.dist_coeffs, p.dist_stride, image_id,     \
+                          kCameraModel,                               \
                           float2((px - intrin.z) / intrin.x,          \
                                  (py - intrin.w) / intrin.y), raydir)
 

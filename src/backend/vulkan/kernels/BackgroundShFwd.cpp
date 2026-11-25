@@ -16,8 +16,9 @@ struct BackgroundShFwdParams {
     uint64_t viewmats, intrins, dist_coeffs, sh_coeffs, out_img;
     uint32_t width, height, B;
     int32_t camera_model;
+    uint32_t dist_stride, _pad0;
 };
-static_assert(sizeof(BackgroundShFwdParams) == 5 * 8 + 4 * 4,
+static_assert(sizeof(BackgroundShFwdParams) == 5 * 8 + 6 * 4,
               "params layout must match the slang struct");
 
 // Mirrors BackgroundShBwdParams in shaders/background_sh.slang.
@@ -26,8 +27,9 @@ struct BackgroundShBwdParams {
         v_out_color, scratch;
     uint32_t width, height, B;
     int32_t camera_model;
+    uint32_t dist_stride, _pad0;
 };
-static_assert(sizeof(BackgroundShBwdParams) == 7 * 8 + 4 * 4,
+static_assert(sizeof(BackgroundShBwdParams) == 7 * 8 + 6 * 4,
               "params layout must match the slang struct");
 
 // Mirrors BackgroundShBwdReduceParams.
@@ -76,6 +78,7 @@ void render_background_sh_forward(
     p.viewmats = std::get<0>(viewmats);
     p.intrins = std::get<0>(intrins);
     p.dist_coeffs = vkk::or_fallback(std::get<0>(dist_coeffs));
+    p.dist_stride = vkk::dist_stride(dist_coeffs);
     p.sh_coeffs = std::get<0>(sh_coeffs);
     p.out_img = std::get<0>(out_color);
     p.width = (uint32_t)w;
@@ -128,6 +131,7 @@ void render_background_sh_backward(
     p.viewmats = std::get<0>(viewmats);
     p.intrins = std::get<0>(intrins);
     p.dist_coeffs = vkk::or_fallback(std::get<0>(dist_coeffs));
+    p.dist_stride = vkk::dist_stride(dist_coeffs);
     p.sh_coeffs = std::get<0>(sh_coeffs);
     p.out_color = std::get<0>(out_color);
     p.v_out_color = std::get<0>(v_out_color);

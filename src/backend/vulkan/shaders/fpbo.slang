@@ -135,7 +135,7 @@ struct FpboParams {
     uint32_t has_visit;
     uint32_t skip_unrendered_reg;
     uint32_t sb_base; // float3 coefficient of the first lobe in a row
-    uint32_t _pad0;
+    uint32_t dist_stride;
 };
 
 [ForceInline]
@@ -182,7 +182,8 @@ void _fpbo_camera_loop<let cam : CameraModelType, D : ICameraDistortion>(
         if (aabb16_is_empty(p.aabb[idx]))
             continue;
         PbCamera<D> c = pb_load_camera<D>(p.viewmats, p.intrins,
-                                          p.dist_coeffs, uint(cid));
+                                          p.dist_coeffs, p.dist_stride,
+                                          uint(cid));
         if (kEval3d != 0) {
             float* v_row = scrg_row(p.vs_screen, idx);
             float3 v_ss = scrg_scale(v_row);

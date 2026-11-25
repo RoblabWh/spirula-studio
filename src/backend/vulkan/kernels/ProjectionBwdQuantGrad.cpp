@@ -36,9 +36,9 @@ struct ProjectionQgradParams {
     uint32_t width, height;
     uint32_t wgs_per_row;
     uint32_t num_sh_buffer;
-    uint32_t sb_base;
+    uint32_t sb_base, dist_stride, _pad0;
 };
-static_assert(sizeof(ProjectionQgradParams) == 30 * 8 + 8 + 8 * 4,
+static_assert(sizeof(ProjectionQgradParams) == 30 * 8 + 8 + 10 * 4,
               "params layout must match the slang struct");
 
 using vkk::or_fallback;
@@ -113,6 +113,7 @@ void launch_projection_qgrad_vk(
     p.viewmats = std::get<0>(viewmats);
     p.intrins = std::get<0>(intrins);
     p.dist_coeffs = or_fallback(std::get<0>(dist_coeffs));
+    p.dist_stride = vkk::dist_stride(dist_coeffs);
     p.camera_id_bounds = or_fallback(
         (uint64_t)(packed ? ranges.camera_id_bounds.data_ptr() : nullptr));
     p.camera_ids = or_fallback((uint64_t)(packed ? camera_ids.data_ptr()

@@ -17,6 +17,7 @@
 #include "sh_vjp.slang"
 #include "view_color.slang"
 #include "dist_spec.slang"
+#include "rolling_shutter.slang"
 
 [SpecializationConstant]
 const int kCameraModel = 0;
@@ -56,6 +57,41 @@ float3 eval_splat_color(float3 mean, float3x3 R, float3 t, float3 dc,
                          row);
 }
 
+// Rolling shutter: only the footprint culling sees the endpoint poses; the
+// rasterizer evaluates every pixel at its own pose (Vanilla3DGUT::project).
+// Depth and colour stay the mid pose's unless only an endpoint sees the splat.
+[ForceInline]
+void rs_widen_3dgut<let cam : CameraModelType, D : ICameraDistortion>(
+    RsRow rsr, float3 mean, float4 quat, float3 scale, float in_opacity,
+    float3x3 R, float3 t, float4 intrin, float dist[D.kNumParams],
+    uint width, uint height, inout float4 aabb, inout float sorting_depth,
+    inout float radius, inout float3 conic, inout float opac) {
+    RsFootprint fp[3];
+    float sd[3] = { sorting_depth, 0.0f, 0.0f };
+    float rad[3] = { radius, 0.0f, 0.0f };
+    fp[0].aabb = aabb;
+    fp[0].conic = conic;
+    fp[0].opacity = opac;
+    [ForceUnroll]
+    for (int k = 0; k < 2; k++) {
+        float3x3 Rk;
+        float3 tk;
+        rs_endpoint_pose(rsr, k, R, t, Rk, tk);
+        float2 xy_k;
+        float depth_k;
+        projection_3dgs<cam, D, false, true>(
+            false, mean, quat, scale, in_opacity, Rk, tk,
+            intrin.x, intrin.y, intrin.z, intrin.w, dist, width, height,
+            fp[k + 1].aabb, sd[k + 1], rad[k + 1], xy_k, depth_k,
+            fp[k + 1].conic, fp[k + 1].opacity);
+    }
+    int ref = rs_merge_footprints(fp, aabb, conic, opac);
+    if (ref > 0) {
+        sorting_depth = sd[ref];
+        radius = rad[ref];
+    }
+}
+
 struct ProjectionFwdParams {
     // WorldBuffer (TensorArray<6>) flattened; layouts [N,3] [N,4] [N,3]
     // [N,1] [N,3] [N, sh_stride].
@@ -86,6 +122,8 @@ struct ProjectionFwdParams {
     uint32_t wgs_per_row; // grid fold (flat id = wg.y * wgs_per_row*128 + x)
     uint32_t num_sh_buffer;
     uint32_t sb_base;     // float3 coefficient of the first lobe in a row
+    uint32_t dist_stride;
+    uint32_t _pad0;
 };
 
 void run_projection<let cam: CameraModelType, D : ICameraDistortion>(
@@ -104,7 +142,7 @@ void run_projection<let cam: CameraModelType, D : ICameraDistortion>(
     }
     float4 intrin = p.intrins[cid];
     float dist[D.kNumParams];
-    load_dist_coeffs<D>(p.dist_coeffs, cid, dist);
+    load_dist_coeffs<D>(p.dist_coeffs, p.dist_stride, cid, dist);
 
     // splat
     float3 mean = float3(p.means[3 * gid], p.means[3 * gid + 1],
@@ -201,6 +239,8 @@ struct Projection3dgutParams {
     uint32_t wgs_per_row;
     uint32_t num_sh_buffer;
     uint32_t sb_base;     // float3 coefficient of the first lobe in a row
+    uint32_t dist_stride;
+    uint32_t _pad0;
 };
 
 void run_projection_3dgut<let cam: CameraModelType, D : ICameraDistortion>(
@@ -218,7 +258,7 @@ void run_projection_3dgut<let cam: CameraModelType, D : ICameraDistortion>(
     }
     float4 intrin = p.intrins[cid];
     float dist[D.kNumParams];
-    load_dist_coeffs<D>(p.dist_coeffs, cid, dist);
+    load_dist_coeffs<D>(p.dist_coeffs, p.dist_stride, cid, dist);
 
     float3 mean = float3(p.means[3 * gid], p.means[3 * gid + 1],
                          p.means[3 * gid + 2]);
@@ -242,6 +282,11 @@ void run_projection_3dgut<let cam: CameraModelType, D : ICameraDistortion>(
         intrin.x, intrin.y, intrin.z, intrin.w, dist,
         p.width, p.height,
         aabb, sorting_depth, radius, xy, depth, s_scale, s_opac);
+    RsRow rsr;
+    if (rs_load(p.dist_coeffs, p.dist_stride, cid, rsr))
+        rs_widen_3dgut<cam, D>(rsr, mean, quat, scale, in_opacity, R, t, intrin,
+                               dist, p.width, p.height, aabb, sorting_depth,
+                               radius, s_scale, s_opac);
 
     float3 rgb = float3(0.0f);
     if (aabb.z > aabb.x && aabb.w > aabb.y)
@@ -305,6 +350,7 @@ struct PackedMaskParams {  // fits in the 128-byte push floor: pushed direct
     uint32_t width;
     uint32_t height;
     uint32_t wgs_per_row;
+    uint32_t dist_stride;
 };
 
 // GAUSSIAN-major, so the nnz list the prefix scan compacts comes out sorted
@@ -324,7 +370,7 @@ bool run_packed_mask<let cam: CameraModelType, D : ICameraDistortion,
     }
     float4 intrin = p.intrins[cid];
     float dist[D.kNumParams];
-    load_dist_coeffs<D>(p.dist_coeffs, cid, dist);
+    load_dist_coeffs<D>(p.dist_coeffs, p.dist_stride, cid, dist);
 
     float3 mean = float3(p.means[3 * gid], p.means[3 * gid + 1],
                          p.means[3 * gid + 2]);
@@ -348,6 +394,11 @@ bool run_packed_mask<let cam: CameraModelType, D : ICameraDistortion,
         intrin.x, intrin.y, intrin.z, intrin.w, dist,
         p.width, p.height,
         aabb, sorting_depth, radius, xy, depth, conic, opac);
+    RsRow rsr;
+    if (eval3d && rs_load(p.dist_coeffs, p.dist_stride, cid, rsr))
+        rs_widen_3dgut<cam, D>(rsr, mean, quat, scale, in_opacity, R, t, intrin,
+                               dist, p.width, p.height, aabb, sorting_depth,
+                               radius, conic, opac);
 
     aabb.x = clamp(aabb.x, 0.0f, float(p.width) - 1.0f);
     aabb.y = clamp(aabb.y, 0.0f, float(p.height) - 1.0f);
@@ -426,6 +477,8 @@ struct PackedFwdParams {
     uint32_t wgs_per_row;
     uint32_t num_sh_buffer;
     uint32_t sb_base;     // float3 coefficient of the first lobe in a row
+    uint32_t dist_stride;
+    uint32_t _pad0;
 };
 
 void run_packed_fwd<let cam: CameraModelType, D : ICameraDistortion,
@@ -443,7 +496,7 @@ void run_packed_fwd<let cam: CameraModelType, D : ICameraDistortion,
     }
     float4 intrin = p.intrins[cid];
     float dist[D.kNumParams];
-    load_dist_coeffs<D>(p.dist_coeffs, cid, dist);
+    load_dist_coeffs<D>(p.dist_coeffs, p.dist_stride, cid, dist);
 
     float3 mean = float3(p.means[3 * gid], p.means[3 * gid + 1],
                          p.means[3 * gid + 2]);
@@ -467,6 +520,11 @@ void run_packed_fwd<let cam: CameraModelType, D : ICameraDistortion,
         intrin.x, intrin.y, intrin.z, intrin.w, dist,
         p.width, p.height,
         aabb, sorting_depth, radius, xy, depth, conic, opac);
+    RsRow rsr;
+    if (eval3d && rs_load(p.dist_coeffs, p.dist_stride, cid, rsr))
+        rs_widen_3dgut<cam, D>(rsr, mean, quat, scale, in_opacity, R, t, intrin,
+                               dist, p.width, p.height, aabb, sorting_depth,
+                               radius, conic, opac);
 
     float3 rgb = float3(0.0f);
     if (aabb.z > aabb.x && aabb.w > aabb.y)

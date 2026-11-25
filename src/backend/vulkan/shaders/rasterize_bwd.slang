@@ -19,6 +19,7 @@
 #include "screen.slang"
 #include "atomic_float.slang"
 #include "dist_spec.slang"
+#include "rolling_shutter.slang"
 
 [SpecializationConstant]
 const int kCameraModel = 0;   // CameraModelType; 3dgut entry only
@@ -76,6 +77,9 @@ groupshared float _rb_medzf[RB_MED_N];
 groupshared float _rb_medTf[RB_MED_N];
 groupshared int _rb_bin[RB_BLOCK];       // 2d: last_ids
 groupshared float4 _rb_raybin[RB_BLOCK]; // 3dgut: (ray_d, bin as bits)
+// 3dgut rolling shutter: ray origins vary per row (or column), one per tile line.
+static const uint RB_RS_LINES = TILE_SIZE_DX > TILE_SIZE_DY ? TILE_SIZE_DX : TILE_SIZE_DY;
+groupshared float3 _rb_rayo[RB_RS_LINES];
 groupshared float3 _rb_vrayd[RB_VMG_N];  // 3dgut viewmat grad per pixel
 groupshared int _rb_surv[SURV_CAP];      // flatten range index
 groupshared int _rb_ssid[SURV_CAP];      // flatten_ids[surv]
@@ -580,7 +584,7 @@ struct Raster3dgutBwdParams {  // via params ring
     float v_dist_rgb_per_depth;
     uint32_t state_flags;  // kRb*
     float max_weight_scale;
-    uint32_t _pad0;
+    uint32_t dist_stride;
 };
 
 struct Frag3dgut_ {
@@ -597,10 +601,11 @@ struct VFrag3dgut_ {
     float3 rgb;
 };
 
-// One sweep step for the 3dgut entry.
+// One sweep step for the 3dgut entry. rs_lines: 0 global shutter, 1 one origin
+// per tile row, 2 per tile column (_rb_rayo).
 [ForceInline]
 void _rb3_step(Raster3dgutBwdParams p, int pix_id, int splat_idx,
-               bool active, float3 ray_o, Frag3dgut_ splat,
+               bool active, float3 ray_o_mid, uint rs_lines, Frag3dgut_ splat,
                inout VFrag3dgut_ v_splat, inout float accum_weight,
                inout float accum_weight_den, inout float max_weight,
                inout float3 total_v_ray_o) {
@@ -608,6 +613,9 @@ void _rb3_step(Raster3dgutBwdParams p, int pix_id, int splat_idx,
     float4 rb = _rb_raybin[pix_id];
     if (splat_idx > asint(rb.w)) return;
     float3 ray_d = rb.xyz;
+    float3 ray_o = rs_lines == 0 ? ray_o_mid
+                 : _rb_rayo[rs_lines == 1 ? uint(pix_id) / TILE_SIZE_DX
+                                          : uint(pix_id) % TILE_SIZE_DX];
 
     float alpha = evaluate_alpha_3dgs(splat.mean, splat.iscl_rot,
                                       splat.opacity, ray_o, ray_d);
@@ -677,7 +685,8 @@ void _rb3_reduce_add(float* dst, float val, uint tid) {
 }
 
 #define _rb_ray(D)                                                    \
-    ray_ok = pixel_ray<D>(p.dist_coeffs, image_id, kCameraModel,      \
+    ray_ok = pixel_ray<D>(p.dist_coeffs, p.dist_stride, image_id,     \
+                          kCameraModel,                               \
                           float2((px - intrin.z) / intrin.x,          \
                                  (py - intrin.w) / intrin.y), raydir)
 
@@ -701,6 +710,10 @@ void rasterize_bwd_3dgut(uint3 wg: SV_GroupID, uint tid: SV_GroupThreadID,
     float4 intrin = p.intrins[image_id];
     float3 ray_o = transform_ray_o(R, tvec);
     float3 total_v_ray_o = float3(0.0f);
+    RsRow rsr;
+    bool rs = rs_load(p.dist_coeffs, p.dist_stride, image_id, rsr);
+    bool rs_by_row = rsr.type == 1 || rsr.type == 3;
+    uint rs_lines = !rs ? 0u : (rs_by_row ? 1u : 2u);
 
     // ---- load pixel state (2 pixels per thread) ----
     if (tid == 0) _rb_binmax = 0u;
@@ -720,7 +733,16 @@ void rasterize_bwd_3dgut(uint3 wg: SV_GroupID, uint tid: SV_GroupThreadID,
         bool ray_ok = false;
         SS_DISPATCH_DIST(_rb_ray)
         inside = inside && ray_ok;
-        float3 ray_d = transform_ray_d(R, raydir);
+        float3x3 Rp = R;
+        if (rs) {
+            float3 tp;
+            rs_pose_at(rsr, rs_frame_time(rsr.type, gx, gy, p.width, p.height),
+                       R, tvec, Rp, tp);
+            uint lx = pix % TILE_SIZE_DX, ly = pix / TILE_SIZE_DX;
+            if (rs_by_row ? lx == 0 : ly == 0)
+                _rb_rayo[rs_by_row ? ly : lx] = transform_ray_o(Rp, tp);
+        }
+        float3 ray_d = transform_ray_d(Rp, raydir);
         _rb_raybin[pix] = float4(ray_d, asfloat(bin_final));
         if (kViewmatGrad != 0) _rb_vrayd[pix] = float3(0.0f);
         _rb_load_pixel_state(
@@ -849,9 +871,9 @@ void rasterize_bwd_3dgut(uint3 wg: SV_GroupID, uint tid: SV_GroupThreadID,
             float max_weight = 0.0f;
 
             for (int t = 0; t < batch_size + (int)RB_BLOCK - 1; t++) {
-                _rb3_step(p, t - int(tid), splat_idx, active, ray_o, splat,
-                          v_splat, accum_weight, accum_weight_den, max_weight,
-                          total_v_ray_o);
+                _rb3_step(p, t - int(tid), splat_idx, active, ray_o, rs_lines,
+                          splat, v_splat, accum_weight, accum_weight_den,
+                          max_weight, total_v_ray_o);
                 GroupMemoryBarrierWithGroupSync();
             }
 

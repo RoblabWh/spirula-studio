@@ -24,8 +24,9 @@ struct RasterMomentsParams {
     uint64_t tile_offsets, flatten_ids;
     uint64_t out_moments, out_rgb;
     uint32_t I, N, n_isects, width, height, tile_width, tile_height, macro_log2;
+    uint32_t dist_stride, _pad0;
 };
-static_assert(sizeof(RasterMomentsParams) == 13 * 8 + 8 * 4,
+static_assert(sizeof(RasterMomentsParams) == 13 * 8 + 10 * 4,
               "params layout must match the slang struct");
 
 }  // namespace
@@ -67,6 +68,7 @@ void rasterize_moments_3dgut_fwd(
     p.viewmats = std::get<0>(viewmats);
     p.intrins = std::get<0>(intrins);
     p.dist_coeffs = vkk::or_fallback(std::get<0>(dist_coeffs));
+    p.dist_stride = vkk::dist_stride(dist_coeffs);
     p.aabb = (uint64_t)aabb.data_ptr();
     p.tile_offsets = (uint64_t)tile_offsets.data_ptr();
     p.flatten_ids = (uint64_t)flatten_ids.data_ptr();

@@ -207,6 +207,15 @@ inline uint64_t or_fallback(const void* p) {
     return or_fallback((uint64_t)p);
 }
 
+// Floats per camera row, CameraDistortionCoeffsBuffer::stride: the engine's
+// rows carry the rolling-shutter tail when the dataset has one.
+inline uint32_t dist_stride(const TorchTensorView& t) {
+    const auto& s = std::get<2>(t);
+    return s.size() == 2 && s[1] == kCameraRowWithShutter
+               ? (uint32_t)kCameraRowWithShutter
+               : (uint32_t)kCameraDistortionParams;
+}
+
 // The kCameraModel / kDistortion specialization values for a launch. Pairs
 // outside the compiled set (camera_distortion_is_compiled in
 // core/CameraModel.h) are rejected here rather than dispatched: the shaders'

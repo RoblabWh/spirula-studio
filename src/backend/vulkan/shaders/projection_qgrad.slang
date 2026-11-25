@@ -75,6 +75,8 @@ struct ProjectionQgradParams {
     uint32_t wgs_per_row;
     uint32_t num_sh_buffer;
     uint32_t sb_base;  // float3 coefficient of the first lobe in a row
+    uint32_t dist_stride;
+    uint32_t _pad0;
 };
 
 // One non-SH attribute: decode running grad + add this sub-batch's
@@ -152,7 +154,8 @@ void _qg_camera_loop<let cam : CameraModelType, D : ICameraDistortion>(
         if (aabb16_is_empty(p.aabb[idx]))
             continue;
         PbCamera<D> c = pb_load_camera<D>(p.viewmats, p.intrins,
-                                          p.dist_coeffs, uint(cid));
+                                          p.dist_coeffs, p.dist_stride,
+                                          uint(cid));
         if (kEval3d != 0) {
             float* v_row = scrg_row(p.vs_screen, idx);
             float3 v_ss = scrg_scale(v_row);

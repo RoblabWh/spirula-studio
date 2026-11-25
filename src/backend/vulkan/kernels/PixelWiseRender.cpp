@@ -47,7 +47,7 @@ struct DepthToNormalParams {
     uint64_t intrins, dist_coeffs, depths, normals;
     uint32_t W, H, B, is_ray_depth;
     int32_t camera_model;
-    uint32_t _pad0;
+    uint32_t dist_stride;
 };
 static_assert(sizeof(DepthToNormalParams) == 4 * 8 + 6 * 4, "layout");
 
@@ -163,6 +163,7 @@ void depth_to_normal_forward(
     DepthToNormalParams p{};
     p.intrins = std::get<0>(intrins);
     p.dist_coeffs = vkk::or_fallback(std::get<0>(dist_coeffs));
+    p.dist_stride = vkk::dist_stride(dist_coeffs);
     p.depths = (uint64_t)depths.data_ptr();
     p.normals = (uint64_t)normals.data_ptr();
     p.W = W;

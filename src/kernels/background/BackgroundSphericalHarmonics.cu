@@ -316,8 +316,10 @@ void render_background_sh_forward(
     const dim3 img_size = {(uint32_t)w, (uint32_t)h, (uint32_t)b};
     const float*  p_vm        = (const float*)std::get<0>(viewmats);
     const float4* p_intrins   = (const float4*)std::get<0>(intrins);
-    const CameraDistortionCoeffsBuffer p_dist(
-        (float*)std::get<0>(dist_coeffs));  // null -> zero default
+    // null -> zero default; a table keeps its row stride (rolling-shutter tail).
+    const CameraDistortionCoeffsBuffer p_dist =
+        std::get<0>(dist_coeffs) ? CameraDistortionCoeffsBuffer(dist_coeffs)
+                                 : CameraDistortionCoeffsBuffer((float*)nullptr);
     const float3* p_sh_coeffs = (const float3*)std::get<0>(sh_coeffs);
     float3*       p_out       = (float3*)std::get<0>(out_color);
 
@@ -365,7 +367,9 @@ void render_background_sh_backward(
     const dim3 img_size = {(uint32_t)w, (uint32_t)h, (uint32_t)b};
     const float*  p_vm          = (const float*)std::get<0>(viewmats);
     const float4* p_intrins     = (const float4*)std::get<0>(intrins);
-    const CameraDistortionCoeffsBuffer p_dist((float*)std::get<0>(dist_coeffs));
+    const CameraDistortionCoeffsBuffer p_dist =
+        std::get<0>(dist_coeffs) ? CameraDistortionCoeffsBuffer(dist_coeffs)
+                                 : CameraDistortionCoeffsBuffer((float*)nullptr);
     const float3* p_sh_coeffs   = (const float3*)std::get<0>(sh_coeffs);
     const float3* p_out_color   = (const float3*)std::get<0>(out_color);
     const float3* p_v_out_color = (const float3*)std::get<0>(v_out_color);

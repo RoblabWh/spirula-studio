@@ -238,7 +238,7 @@ void overexposure_add(uint3 wg: SV_GroupID, uint tid: SV_GroupThreadID,
 
 static const int D2NB_TILE = 16;
 
-struct DepthToNormalBwdParams {  // 60 bytes: pushed directly
+struct DepthToNormalBwdParams {  // 64 bytes: pushed directly
     float4* intrins;      // [B]
     float* dist_coeffs;   // [B,8] (fallback-backed)
     float* depths;        // [B,H,W,1]
@@ -249,6 +249,7 @@ struct DepthToNormalBwdParams {  // 60 bytes: pushed directly
     uint32_t B;
     uint32_t is_ray_depth;
     int camera_model;
+    uint32_t dist_stride;
 };
 
 groupshared float4 _d2nb_points[(D2NB_TILE + 2) * (D2NB_TILE + 2)];
@@ -260,7 +261,7 @@ void _d2nb_fill_apron<D : ICameraDistortion>(DepthToNormalBwdParams p,
                                              uint bid, uint2 tile0, uint tid,
                                              float4 intrin) {
     float dist[D.kNumParams];
-    load_dist_coeffs<D>(p.dist_coeffs, bid, dist);
+    load_dist_coeffs<D>(p.dist_coeffs, p.dist_stride, bid, dist);
     for (uint k = tid; k < uint((D2NB_TILE + 2) * (D2NB_TILE + 2)); k += 256) {
         int it = int(k % (D2NB_TILE + 2)), jt = int(k / (D2NB_TILE + 2));
         int ig = int(tile0.x) + it - 1;
@@ -336,14 +337,14 @@ struct LinToRayDepthParams {  // 48 bytes: pushed directly
     float sx, sy;        // depth_res / image_res
     uint32_t W, H, B;
     int camera_model;
-    uint32_t _pad0;
+    uint32_t dist_stride;
 };
 
 [ForceInline]
 float _l2r_factor<D : ICameraDistortion>(LinToRayDepthParams p, uint bid,
                                          float4 scaled, float2 pix) {
     float dist[D.kNumParams];
-    load_dist_coeffs<D>(p.dist_coeffs, bid, dist);
+    load_dist_coeffs<D>(p.dist_coeffs, p.dist_stride, bid, dist);
     return ray_depth_to_linear_depth_factor<D>(pix, scaled, dist,
                                                p.camera_model);
 }

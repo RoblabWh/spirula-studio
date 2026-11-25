@@ -33,7 +33,7 @@
 [SpecializationConstant]
 const int kShDegree = 0;
 
-struct BackgroundShFwdParams {  // 56 bytes: pushed directly
+struct BackgroundShFwdParams {  // 64 bytes: pushed directly
     float* viewmats;     // [B,16] row-major world->camera
     float4* intrins;     // [B] fx, fy, cx, cy
     float* dist_coeffs;  // [B,8] or null
@@ -43,13 +43,16 @@ struct BackgroundShFwdParams {  // 56 bytes: pushed directly
     uint32_t height;
     uint32_t B;
     int camera_model;
+    uint32_t dist_stride;
+    uint32_t _pad0;
 };
 
 // Workgroups are a flat 128x1 pixel-row segment (not the CUDA kernel's
 // 16x16): REQUIRE_FULL_SUBGROUPS demands the X dimension be a multiple of
 // the pinned subgroup size (README subgroup rules). Grid (ceil(W/128), H, B).
 #define _bg_ray(D) \
-    ray_ok = pixel_ray<D>(p.dist_coeffs, bi, p.camera_model, uv, raydir)
+    ray_ok = pixel_ray<D>(p.dist_coeffs, p.dist_stride, bi, p.camera_model, \
+                          uv, raydir)
 
 [shader("compute")]
 [numthreads(128, 1, 1)]
@@ -112,6 +115,8 @@ struct BackgroundShBwdParams {  // 80 bytes: pushed directly
     uint32_t height;
     uint32_t B;
     int camera_model;
+    uint32_t dist_stride;
+    uint32_t _pad0;
 };
 
 [ForceInline]

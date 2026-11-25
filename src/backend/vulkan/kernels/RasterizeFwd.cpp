@@ -36,7 +36,7 @@ struct RasterFwd3dgutParams {
     uint64_t score_io;
     uint32_t I, N, n_isects, width, height, tile_width, tile_height,
         macro_log2;
-    uint32_t out_depth_on, _pad0;
+    uint32_t out_depth_on, dist_stride;
 };
 static_assert(sizeof(RasterFwd3dgutParams) == 19 * 8 + 10 * 4,
               "params layout must match the slang struct");
@@ -314,6 +314,7 @@ std::tuple<
     p.viewmats = std::get<0>(viewmats);
     p.intrins = std::get<0>(intrins);
     p.dist_coeffs = vkk::or_fallback(std::get<0>(dist_coeffs));
+    p.dist_stride = vkk::dist_stride(dist_coeffs);
     p.aabb = (uint64_t)aabb.data_ptr();
     p.tile_offsets = (uint64_t)tile_offsets.data_ptr();
     p.flatten_ids = (uint64_t)flatten_ids.data_ptr();

@@ -2902,33 +2902,6 @@ SS_MSG(rolling_shutter_primitive,
        "только --primitive 3dgut; --primitive {0} обучается с глобальным затвором"),
     TR("uyarı: rolling_shutter.txt bulundu, ancak kayan deklanşörü yalnızca --primitive "
        "3dgut modeller; --primitive {0} küresel deklanşörle eğitilir"));
-SS_MSG(rolling_shutter_needs_cuda,
-    EN("rolling_shutter.txt needs the CUDA build of spirula for --primitive 3dgut; "
-       "pass --rolling-shutter off to train with a global shutter"),
-    JA("rolling_shutter.txt を --primitive 3dgut で使うには CUDA 版の spirula が必要です。"
-       "グローバルシャッターで学習するには --rolling-shutter off を指定してください"),
-    ZH_HANS("在 --primitive 3dgut 下使用 rolling_shutter.txt 需要 CUDA 版本的 spirula；"
-            "如需按全局快门训练，请传入 --rolling-shutter off"),
-    ZH_HANT("在 --primitive 3dgut 下使用 rolling_shutter.txt 需要 CUDA 版本的 spirula；"
-            "如需按全域快門訓練，請傳入 --rolling-shutter off"),
-    KO("--primitive 3dgut 에서 rolling_shutter.txt 를 쓰려면 CUDA 빌드의 spirula가 "
-       "필요합니다. 글로벌 셔터로 학습하려면 --rolling-shutter off 를 주세요"),
-    DE("rolling_shutter.txt braucht für --primitive 3dgut den CUDA-Build von spirula; "
-       "--rolling-shutter off trainiert mit globalem Verschluss"),
-    FR("rolling_shutter.txt nécessite la version CUDA de spirula pour --primitive 3dgut ; "
-       "passez --rolling-shutter off pour un obturateur global"),
-    ES("rolling_shutter.txt requiere la compilación CUDA de spirula para --primitive "
-       "3dgut; use --rolling-shutter off para entrenar con obturador global"),
-    PT("rolling_shutter.txt exige a compilação CUDA do spirula para --primitive 3dgut; "
-       "use --rolling-shutter off para treinar com obturador global"),
-    IT("rolling_shutter.txt richiede la build CUDA di spirula per --primitive 3dgut; "
-       "usa --rolling-shutter off per addestrare con otturatore globale"),
-    NL("rolling_shutter.txt vereist de CUDA-build van spirula voor --primitive 3dgut; "
-       "geef --rolling-shutter off om met een globale sluiter te trainen"),
-    RU("для rolling_shutter.txt с --primitive 3dgut нужна сборка spirula с CUDA; "
-       "укажите --rolling-shutter off, чтобы обучать с глобальным затвором"),
-    TR("rolling_shutter.txt, --primitive 3dgut için spirula'nın CUDA derlemesini "
-       "gerektirir; küresel deklanşörle eğitmek için --rolling-shutter off verin"));
 SS_MSG(warn_init_ply_ignored,
     EN("warning: --resume restores the checkpoint's own splats, so --init-ply "
        "is ignored"),

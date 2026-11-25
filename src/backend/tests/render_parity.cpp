@@ -125,6 +125,8 @@ int main(int argc, char** argv) {
     float* d_vm = upload(vm);
     float* d_intr = upload(intr);
     float* d_dist = upload(dist);
+    std::vector<float> dist_rs = dist_fixture::shutter_rows(C);
+    float* d_dist_rs = upload(dist_rs);
     float* d_radii = (float*)backend::device_malloc(N * sizeof(float));
 
     std::vector<DeviceTensorFloatND> in_splats = {
@@ -139,9 +141,11 @@ int main(int argc, char** argv) {
 
     const char* cams[4] = {"PINHOLE", "FISHEYE", "EQUISOLID",
                            "EQUIRECTANGULAR"};
-    auto dist_tv = [&](int tier) {
-        return ttv(d_dist + dist_fixture::row_offset(tier, C),
-                   {(int64_t)C, kCameraDistortionParams});
+    auto dist_tv = [&](int tier, bool rs = false) {
+        return rs ? ttv(d_dist_rs + dist_fixture::shutter_row_offset(tier, C),
+                        {(int64_t)C, kCameraRowWithShutter})
+                  : ttv(d_dist + dist_fixture::row_offset(tier, C),
+                        {(int64_t)C, kCameraDistortionParams});
     };
 
     std::vector<float> acc;
@@ -172,6 +176,15 @@ int main(int argc, char** argv) {
                 if (check_error()) return 1;
                 readback(acc, d_bg_out, (int64_t)C * H * W * 3);
             }
+        // Rows with a rolling-shutter tail: every camera still reads its own row.
+        render_background_sh_forward(
+            W, H, cams[1], dist_fixture::kTierNames[2], 2,
+            ttv(d_vm, {(int64_t)C, 16}), ttv(d_intr, {(int64_t)C, 4}),
+            dist_tv(2, true), ttv(d_bg_sh, {9, 3}),
+            ttv(d_bg_out, {(int64_t)C, H, W, 3}));
+        backend::device_synchronize();
+        if (check_error()) return 1;
+        readback(acc, d_bg_out, (int64_t)C * H * W * 3);
         backend::device_free(d_bg_sh);
         backend::device_free(d_bg_out);
     }
@@ -185,6 +198,7 @@ int main(int argc, char** argv) {
         DistortionType dt;
         bool median;
         bool score;    // the learned densification score map
+        bool rs;       // 3dgut: rows with a rolling-shutter tail
     };
     // Only the 3dgut rasterizer reads the camera, so its rows carry the tier
     // sweep; for 3dgs/mip the tier reaches the projection alone.
@@ -198,6 +212,8 @@ int main(int argc, char** argv) {
         {0, true, 3, 0, DistortionType::None, false, true},
         {1, true, 0, 2, DistortionType::D, false, false},
         {2, true, 0, 2, DistortionType::None, false, true},
+        {2, false, 1, 2, DistortionType::RGB_D, true, false, true},
+        {2, true, 1, 1, DistortionType::D, false, false, true},
     };
 
     // Scores as the densify state holds them, (s^p, updates); every fifth
@@ -230,7 +246,7 @@ int main(int argc, char** argv) {
             auto out = fn(N, ColorBasis{3, 0}, in_splats, ttv(d_vm, {(int64_t)C, 16}),
                           ttv(d_intr, {(int64_t)C, 4}), W, H, cams[cfg.cam],
                           dist_fixture::kTierNames[cfg.dist],
-                          dist_tv(cfg.dist), radii, std::nullopt,
+                          dist_tv(cfg.dist, cfg.rs), radii, std::nullopt,
                           std::nullopt, 0, 32, 0);
             cam_ids = std::get<0>(out);
             gauss_ids = std::get<1>(out);
@@ -247,7 +263,7 @@ int main(int argc, char** argv) {
             auto out = fn(N, ColorBasis{3, 0}, in_splats, ttv(d_vm, {(int64_t)C, 16}),
                           ttv(d_intr, {(int64_t)C, 4}), W, H, cams[cfg.cam],
                           dist_fixture::kTierNames[cfg.dist],
-                          dist_tv(cfg.dist), radii, std::nullopt,
+                          dist_tv(cfg.dist, cfg.rs), radii, std::nullopt,
                           std::nullopt, 0, 32, 0);
             aabb_2d = std::get<0>(out);
             auto depths_2d = std::get<1>(out);
@@ -293,7 +309,7 @@ int main(int argc, char** argv) {
                     N, in_splats, splats_s, gauss_ids,
                     ttv(d_vm, {(int64_t)C, 16}), ttv(d_intr, {(int64_t)C, 4}),
                     cams[cfg.cam], dist_fixture::kTierNames[cfg.dist],
-                    dist_tv(cfg.dist), aabb_2d, W, H,
+                    dist_tv(cfg.dist, cfg.rs), aabb_2d, W, H,
                     tile_offsets, flatten_ids, macro_log2, cfg.dt,
                     cfg.median, true, sr);
             } else {

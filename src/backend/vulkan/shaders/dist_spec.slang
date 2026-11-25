@@ -15,31 +15,33 @@
 
 // Storage width of one camera's coefficient row; must match
 // kCameraDistortionParams in core/CameraModel.h. Each tier reads a prefix.
+// Engine rows with a rolling-shutter tail are wider: launches pass `dist_stride`.
 static const int kDistCoeffRow = 8;
+static const int kCameraRowWithShutter = 24;
 
 // The identity tier reads nothing: its one slot is unused (Slang has no
 // zero-length array), and an undistorted launch passes the 4 KB zeroed
 // fallback, which a large `cid` would index past.
 [ForceInline]
 void load_dist_coeffs<D : ICameraDistortion>(
-    float* dist_coeffs, uint cid, out float dist[D.kNumParams]
+    float* dist_coeffs, uint stride, uint cid, out float dist[D.kNumParams]
 ) {
     [ForceUnroll]
     for (int i = 0; i < D.kNumParams; i++)
         dist[i] = (D.kIsIdentity || is_null(dist_coeffs))
                       ? 0.0f
-                      : dist_coeffs[kDistCoeffRow * cid + i];
+                      : dist_coeffs[stride * cid + i];
 }
 
 // Ray through a pixel for the kernels that take the camera model as a runtime
 // value (rasterization, background, pixel-wise): loads the tier's row and calls
 // generate_ray, so callers dispatch on kDistortion alone.
 [ForceInline]
-bool pixel_ray<D : ICameraDistortion>(float* dist_coeffs, uint cid,
-                                      int camera_model, float2 uv,
+bool pixel_ray<D : ICameraDistortion>(float* dist_coeffs, uint stride,
+                                      uint cid, int camera_model, float2 uv,
                                       out float3 raydir) {
     float dist[D.kNumParams];
-    load_dist_coeffs<D>(dist_coeffs, cid, dist);
+    load_dist_coeffs<D>(dist_coeffs, stride, cid, dist);
     return generate_ray<D>(uv, camera_model, dist, raydir);
 }
 

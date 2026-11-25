@@ -172,9 +172,9 @@ standard deviations it used.
 ## Rolling shutter
 
 A COLMAP model may carry `rolling_shutter.txt` beside `images.txt`: each
-image's pose at its first and last exposed row. `--primitive 3dgut` on the
-CUDA build renders every row at its own pose; `--rolling-shutter off` ignores
-the file. Format and limits: `docs/notes/rolling-shutter.md`.
+image's pose at its first and last exposed row. `--primitive 3dgut` renders
+every row at its own pose; `--rolling-shutter off` ignores the file. Format
+and limits: `docs/notes/rolling-shutter.md`.
 
 ## Camera models
 

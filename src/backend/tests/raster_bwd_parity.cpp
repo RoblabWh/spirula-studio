@@ -117,6 +117,8 @@ int main(int argc, char** argv) {
     float* d_vm = upload(vm);
     float* d_intr = upload(intr);
     float* d_dist = upload(dist);
+    std::vector<float> dist_rs = dist_fixture::shutter_rows(C);
+    float* d_dist_rs = upload(dist_rs);
     float* d_radii = (float*)backend::device_malloc(N * sizeof(float));
 
     std::vector<DeviceTensorFloatND> in_splats = {
@@ -189,6 +191,7 @@ int main(int argc, char** argv) {
         DensifyAccumMode aw;
         bool vmg;  // 3dgut viewmat grad
         bool mw;   // peak-weight output
+        bool rs;   // 3dgut: rows with a rolling-shutter tail
     };
     // The 3dgs backward never sees the camera, so the tier sweep lives on the
     // 3dgut rows; the 3dgs rows carry it through the projection only.
@@ -201,12 +204,16 @@ int main(int argc, char** argv) {
         {2, false, 1, 2, DistortionType::D, true, DensifyAccumMode::Max, false, true},
         {2, false, 0, 1, DistortionType::RGB_D, false, DensifyAccumMode::Sum, false, false},
         {2, true, 0, 2, DistortionType::D, false, DensifyAccumMode::Avg, false, true},
+        {2, false, 1, 2, DistortionType::RGB_D, false, DensifyAccumMode::Sum, true, false, true},
+        {2, true, 1, 1, DistortionType::D, true, DensifyAccumMode::Max, false, true, true},
     };
     const char* cams[4] = {"PINHOLE", "FISHEYE", "EQUISOLID",
                            "EQUIRECTANGULAR"};
-    auto dist_tv = [&](int tier) {
-        return ttv(d_dist + dist_fixture::row_offset(tier, C),
-                   {(int64_t)C, kCameraDistortionParams});
+    auto dist_tv = [&](int tier, bool rs = false) {
+        return rs ? ttv(d_dist_rs + dist_fixture::shutter_row_offset(tier, C),
+                        {(int64_t)C, kCameraRowWithShutter})
+                  : ttv(d_dist + dist_fixture::row_offset(tier, C),
+                        {(int64_t)C, kCameraDistortionParams});
     };
 
     for (const Cfg& cfg : cfgs) {
@@ -224,7 +231,7 @@ int main(int argc, char** argv) {
             auto out = fn(N, ColorBasis{3, 0}, in_splats, ttv(d_vm, {(int64_t)C, 16}),
                           ttv(d_intr, {(int64_t)C, 4}), W, H, cams[cfg.cam],
                           dist_fixture::kTierNames[cfg.dist],
-                          dist_tv(cfg.dist), radii, std::nullopt,
+                          dist_tv(cfg.dist, cfg.rs), radii, std::nullopt,
                           std::nullopt, 0, 32, 0);
             cam_ids = std::get<0>(out);
             gauss_ids = std::get<1>(out);
@@ -239,7 +246,7 @@ int main(int argc, char** argv) {
             auto out = fn(N, ColorBasis{3, 0}, in_splats, ttv(d_vm, {(int64_t)C, 16}),
                           ttv(d_intr, {(int64_t)C, 4}), W, H, cams[cfg.cam],
                           dist_fixture::kTierNames[cfg.dist],
-                          dist_tv(cfg.dist), radii, std::nullopt,
+                          dist_tv(cfg.dist, cfg.rs), radii, std::nullopt,
                           std::nullopt, 0, 32, 0);
             aabb_2d = std::get<0>(out);
             auto depths_2d = std::get<1>(out);
@@ -272,7 +279,7 @@ int main(int argc, char** argv) {
                 N, in_splats, splats_s, gauss_ids,
                 ttv(d_vm, {(int64_t)C, 16}), ttv(d_intr, {(int64_t)C, 4}),
                 cams[cfg.cam], dist_fixture::kTierNames[cfg.dist],
-                dist_tv(cfg.dist), aabb_2d, W, H,
+                dist_tv(cfg.dist, cfg.rs), aabb_2d, W, H,
                 tile_offsets, flatten_ids, macro_log2, cfg.dt,
                 cfg.median, true, SplatScoreRender{});
         } else {
@@ -314,7 +321,7 @@ int main(int argc, char** argv) {
                     N, in_splats, splats_s, gauss_ids,
                     ttv(d_vm, {(int64_t)C, 16}),
                     ttv(d_intr, {(int64_t)C, 4}), cams[cfg.cam],
-                    dist_fixture::kTierNames[cfg.dist], dist_tv(cfg.dist),
+                    dist_fixture::kTierNames[cfg.dist], dist_tv(cfg.dist, cfg.rs),
                     aabb_2d, W, H,
                     tile_offsets, flatten_ids, macro_log2,
                     render_Ts, last_ids, renders,

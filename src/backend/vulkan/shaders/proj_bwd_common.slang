@@ -56,7 +56,8 @@ struct PbCamera<D : ICameraDistortion> {
 
 [ForceInline]
 PbCamera<D> pb_load_camera<D : ICameraDistortion>(
-    float* viewmats, float4* intrins, float* dist_coeffs, uint cid) {
+    float* viewmats, float4* intrins, float* dist_coeffs, uint dist_stride,
+    uint cid) {
     PbCamera<D> c;
     float* vm = viewmats + cid * 16;
     [ForceUnroll]
@@ -65,7 +66,7 @@ PbCamera<D> pb_load_camera<D : ICameraDistortion>(
         c.t[r] = vm[4 * r + 3];
     }
     c.intrin = intrins[cid];
-    load_dist_coeffs<D>(dist_coeffs, cid, c.dist);
+    load_dist_coeffs<D>(dist_coeffs, dist_stride, cid, c.dist);
     return c;
 }
 

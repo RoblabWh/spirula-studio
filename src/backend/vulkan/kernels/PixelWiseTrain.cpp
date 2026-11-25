@@ -60,8 +60,9 @@ struct DepthToNormalBwdParams {
     uint64_t intrins, dist_coeffs, depths, v_normals, v_depths;
     uint32_t W, H, B, is_ray_depth;
     int32_t camera_model;
+    uint32_t dist_stride;
 };
-static_assert(sizeof(DepthToNormalBwdParams) == 5 * 8 + 5 * 4 + 4 /*pad*/,
+static_assert(sizeof(DepthToNormalBwdParams) == 5 * 8 + 6 * 4,
               "layout");
 
 // Mirrors LinToRayDepthParams.
@@ -70,7 +71,7 @@ struct LinToRayDepthParams {
     float sx, sy;
     uint32_t W, H, B;
     int32_t camera_model;
-    uint32_t _pad0;
+    uint32_t dist_stride;
 };
 static_assert(sizeof(LinToRayDepthParams) == 3 * 8 + 7 * 4 + 4 /*pad*/,
               "layout");
@@ -254,6 +255,7 @@ void depth_to_normal_backward(
     DepthToNormalBwdParams p{};
     p.intrins = std::get<0>(intrins);
     p.dist_coeffs = vkk::or_fallback(std::get<0>(dist_coeffs));
+    p.dist_stride = vkk::dist_stride(dist_coeffs);
     p.depths = (uint64_t)depths.data_ptr();
     p.v_normals = (uint64_t)v_normals.data_ptr();
     p.v_depths = (uint64_t)v_depths.data_ptr();
@@ -298,6 +300,7 @@ void linear_depth_to_ray_depth_inplace(
     LinToRayDepthParams p{};
     p.intrins = std::get<0>(intrins);
     p.dist_coeffs = vkk::or_fallback(std::get<0>(dist_coeffs));
+    p.dist_stride = vkk::dist_stride(dist_coeffs);
     p.depths = (uint64_t)depths.data_ptr();
     p.sx = (image_width > 0) ? (float)w / (float)image_width : 1.0f;
     p.sy = (image_height > 0) ? (float)h / (float)image_height : 1.0f;

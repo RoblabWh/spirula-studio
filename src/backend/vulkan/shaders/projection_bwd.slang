@@ -64,7 +64,7 @@ struct ProjectionBwd3dgsParams {
     uint32_t wgs_per_row;
     uint32_t num_sh_buffer;
     uint32_t sb_base;  // float3 coefficient of the first lobe in a row
-    uint32_t _pad0;
+    uint32_t dist_stride;
 };
 
 void _pb_run_3dgs<let cam : CameraModelType, D : ICameraDistortion>(
@@ -81,7 +81,7 @@ void _pb_run_3dgs<let cam : CameraModelType, D : ICameraDistortion>(
     }
 
     PbCamera<D> c = pb_load_camera<D>(p.viewmats, p.intrins, p.dist_coeffs,
-                                      cid);
+                                      p.dist_stride, cid);
     PbSplat s = pb_load_splat(p.means, p.quats, p.scales, p.opacities,
                               p.features_dc, gid);
 
@@ -172,7 +172,7 @@ struct ProjectionBwd3dgutParams {
     uint32_t wgs_per_row;
     uint32_t num_sh_buffer;
     uint32_t sb_base;  // float3 coefficient of the first lobe in a row
-    uint32_t _pad0;
+    uint32_t dist_stride;
 };
 
 void _pb_run_3dgut<let cam : CameraModelType, D : ICameraDistortion>(
@@ -189,7 +189,7 @@ void _pb_run_3dgut<let cam : CameraModelType, D : ICameraDistortion>(
     }
 
     PbCamera<D> c = pb_load_camera<D>(p.viewmats, p.intrins, p.dist_coeffs,
-                                      cid);
+                                      p.dist_stride, cid);
     PbSplat s = pb_load_splat(p.means, p.quats, p.scales, p.opacities,
                               p.features_dc, gid);
 

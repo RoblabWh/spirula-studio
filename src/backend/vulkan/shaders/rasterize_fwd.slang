@@ -18,6 +18,7 @@
 
 #include "raster_common.slang"
 #include "dist_spec.slang"
+#include "rolling_shutter.slang"
 
 [SpecializationConstant]
 const int kCameraModel = 0;
@@ -346,11 +347,12 @@ struct RasterFwd3dgutParams {
     uint32_t tile_height;
     uint32_t macro_log2;
     uint32_t out_depth_on;  // 0: nothing reads the depth, out_depth unbound
-    uint32_t _pad0;
+    uint32_t dist_stride;
 };
 
 #define _rf_ray(D)                                                    \
-    ray_ok = pixel_ray<D>(p.dist_coeffs, image_id, kCameraModel,      \
+    ray_ok = pixel_ray<D>(p.dist_coeffs, p.dist_stride, image_id,     \
+                          kCameraModel,                               \
                           float2((px - intrin.z) / intrin.x,          \
                                  (py - intrin.w) / intrin.y), raydir)
 
@@ -378,12 +380,22 @@ void rasterize_fwd_3dgut(uint3 wg: SV_GroupID, uint tid: SV_GroupThreadID,
     }
     float4 intrin = p.intrins[image_id];
 
-    float3 ray_o = transform_ray_o(R, ct);
-
     uint i = mt_y * TILE_SIZE_Y + tid / TILE_SIZE_X;
     uint j = mt_x * TILE_SIZE_X + tid % TILE_SIZE_X;
     float px = float(j) + 0.5f;
     float py = float(i) + 0.5f;
+
+    RsRow rsr;
+    if (rs_load(p.dist_coeffs, p.dist_stride, image_id, rsr)) {
+        float3x3 Rp;
+        float3 tp;
+        rs_pose_at(rsr, rs_frame_time(rsr.type, int(j), int(i), p.width,
+                                      p.height),
+                   R, ct, Rp, tp);
+        R = Rp;
+        ct = tp;
+    }
+    float3 ray_o = transform_ray_o(R, ct);
 
     bool inside = (i < p.height && j < p.width);
 

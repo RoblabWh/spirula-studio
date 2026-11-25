@@ -831,9 +831,6 @@ std::vector<float> TrainerSession::camera_rows(const ParsedDataset& d,
     }
     int applied = 0, dropped = 0;
     std::vector<float> rows = camera_rows_with_shutter(d, p, &applied, &dropped);
-#ifdef SS_BACKEND_VULKAN
-    if (applied > 0) throw std::runtime_error(lmsg::rolling_shutter_needs_cuda.get());
-#endif
     if (report) {
         log(lfmt(lmsg::rolling_shutter_applied, {(long long)applied, (long long)d.num_cameras}));
         if (dropped > 0) log(lfmt(lmsg::rolling_shutter_dropped, {(long long)dropped}));

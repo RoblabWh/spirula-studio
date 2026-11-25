@@ -23,9 +23,9 @@ struct ProjectionFwdParams {
     uint32_t width, height;
     uint32_t wgs_per_row;
     uint32_t num_sh_buffer;
-    uint32_t sb_base;
+    uint32_t sb_base, dist_stride, _pad0;
 };
-static_assert(sizeof(ProjectionFwdParams) == 16 * 8 + 8 * 4,
+static_assert(sizeof(ProjectionFwdParams) == 16 * 8 + 10 * 4,
               "params layout must match the slang struct");
 
 // Mirrors Projection3dgutParams in shaders/projection_fwd.slang.
@@ -41,9 +41,9 @@ struct Projection3dgutParams {
     uint32_t width, height;
     uint32_t wgs_per_row;
     uint32_t num_sh_buffer;
-    uint32_t sb_base;
+    uint32_t sb_base, dist_stride, _pad0;
 };
-static_assert(sizeof(Projection3dgutParams) == 16 * 8 + 8 * 4,
+static_assert(sizeof(Projection3dgutParams) == 16 * 8 + 10 * 4,
               "params layout must match the slang struct");
 
 using vkk::resolve_sh_quant;
@@ -105,6 +105,7 @@ launch_projection_fwd_vk(
     p.viewmats = std::get<0>(viewmats);
     p.intrins = std::get<0>(intrins);
     p.dist_coeffs = vkk::or_fallback(std::get<0>(dist_coeffs));
+    p.dist_stride = vkk::dist_stride(dist_coeffs);
     p.out_aabb = (uint64_t)aabb.data_ptr();
     p.out_depths = (uint64_t)sorting_depths.data_ptr();
     p.out_radii = (uint64_t)radii.data_ptr();
@@ -236,6 +237,7 @@ std::tuple<
     p.viewmats = std::get<0>(viewmats);
     p.intrins = std::get<0>(intrins);
     p.dist_coeffs = vkk::or_fallback(std::get<0>(dist_coeffs));
+    p.dist_stride = vkk::dist_stride(dist_coeffs);
     p.out_aabb = (uint64_t)aabb.data_ptr();
     p.out_depths = (uint64_t)sorting_depths.data_ptr();
     p.out_radii = (uint64_t)radii.data_ptr();
