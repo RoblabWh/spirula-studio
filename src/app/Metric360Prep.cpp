@@ -32,10 +32,12 @@ namespace {
 namespace MM = spirula::i18n::msg::metric360;
 using spirula::i18n::format;
 
-// Flight values for the IMU noise: propeller vibration is ~25x the static
-// Allan figures (insv_imu_viz OpenVINS runs on the race track and the tunnel).
+// Flight IMU noise, ~25x the static Allan figures: estimated from the vibration
+// spectrum (Welch, 5-30 Hz) of one flight, not calibrated. On handheld recordings
+// Basalt's scale comes out 15 % short with them.
 constexpr double kGyroNoise = 3.5e-3, kAccelNoise = 6.0e-2;
 constexpr double kGyroWalk = 1.0e-4, kAccelWalk = 3.0e-3;
+constexpr double kMinFlightS = 10;
 // Low-passed: 25-45 Hz densities in four SMO 360 flights, accel 0.05-0.14, gyro
 // 0.002-0.017. Raw, >90% of the shaking lies above 100 Hz.
 constexpr double kGyroNoiseLowpassed = 6.0e-3, kAccelNoiseLowpassed = 1.0e-1;
@@ -366,7 +368,9 @@ M360FlightWindow m360_flight_window(const std::string& imu_csv, double window_s,
             b = i + need;   // one past the last shaking window
             any = true;
         }
-    if (!any) return fw;
+    // A bump in a handheld recording shakes like a flight for a second (rec 010:
+    // 1 s of 157); the shortest SMO 360 flight runs 42 s.
+    if (!any || (b - a) * window_s < kMinFlightS) return fw;
     fw.found = true;
     fw.t0_ns = first + (long long)std::llround(a * w_ns);
     fw.t1_ns = first + (long long)std::llround(b * w_ns);

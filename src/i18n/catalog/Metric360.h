@@ -73,7 +73,7 @@ SS_MSG_EN(exported, "[metric360] {0}: {1} frames");
 SS_MSG_EN(exported_done, "[metric360] exported {0} + {1} frames and {2} IMU samples");
 SS_MSG_EN(flight, "[metric360] flight from {0} s to {1} s of the recording (IMU); the odometry "
                   "runs on these {2} frames");
-SS_MSG_EN(no_flight, "[metric360] no flight in the IMU (the drone never shook for a second); the "
+SS_MSG_EN(no_flight, "[metric360] no flight in the IMU (the drone never shook for 10 s); the "
                      "odometry runs on the whole recording");
 SS_MSG_EN(masked, "[metric360] masked {0} of {1} frames for the odometry");
 SS_MSG_EN(imu_lowpass, "[metric360] IMU low-passed at {0} Hz for the odometry (propeller vibration)");
