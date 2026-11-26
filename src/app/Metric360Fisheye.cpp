@@ -350,9 +350,11 @@ int m360_fisheye_frames(const M360FisheyeOptions& opt, const M360Log& log) {
     }
     if (cand.size() < 2) throw std::runtime_error("the trajectory covers fewer than two frames");
 
-    // Motion blur follows the rotation rate: mean |gyro| around each frame,
-    // on the export's IMU clock (frame k at k / fps + t_shift).
+    // Motion blur follows the rotation rate: mean |gyro| around each frame, on the
+    // export's IMU clock. Frame k is exposed at k / fps + t_shift + the calibration's
+    // camera time offset; without it the window misses the exposure by that much.
     {
+        const double cam_offset = m360_read_basalt(opt.calibration).cam_time_offset;
         std::ifstream f(fs::path(opt.vio) / "euroc" / "mav0" / "imu0" / "data.csv");
         std::vector<double> ti, wi;
         std::string line;
@@ -364,7 +366,7 @@ int m360_fisheye_frames(const M360FisheyeOptions& opt, const M360Log& log) {
             wi.push_back(std::sqrt(v[1] * v[1] + v[2] * v[2] + v[3] * v[3]));
         }
         for (Cand& c : cand) {
-            const double t = c.k / opt.fps + shift;
+            const double t = c.k / opt.fps + shift + cam_offset;
             auto lo = std::lower_bound(ti.begin(), ti.end(), t - kGyroWindow);
             double s = 0;
             long n = 0;
