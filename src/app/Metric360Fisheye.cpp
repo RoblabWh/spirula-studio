@@ -413,7 +413,7 @@ int m360_fisheye_frames(const M360FisheyeOptions& opt, const M360Log& log) {
         static std::atomic<bool> never{false};
         std::string last;
         const int rc = gui::run_process(
-            {opt.ffmpeg, "-v", "error", "-i", lens == 0 ? opt.lens10 : opt.lens00, "-map", "0:v:0",
+            {opt.ffmpeg, "-nostdin", "-v", "error", "-i", lens == 0 ? opt.lens10 : opt.lens00, "-map", "0:v:0",
              "-fps_mode", "passthrough", "-vf", select, "-q:v", "2", "-start_number", "0",
              (tmp / "%05d.jpg").string()},
             "", [&](const std::string& l) { last = l; }, never);

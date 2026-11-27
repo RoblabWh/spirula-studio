@@ -270,7 +270,7 @@ void m360_export_euroc(const M360Recording& rec, const std::string& vio_s, int w
         FfmpegFrames ff;
         std::string err;
         const std::string scale = "scale=" + std::to_string(width) + ":" + std::to_string(width) + ":flags=area";
-        if (!ff.open({ffmpeg, "-v", "error", "-i", c == 0 ? rec.lens10 : rec.lens00, "-map", "0:v:0",
+        if (!ff.open({ffmpeg, "-nostdin", "-v", "error", "-i", c == 0 ? rec.lens10 : rec.lens00, "-map", "0:v:0",
                       "-fps_mode", "passthrough", "-vf", scale}, true, err))
             throw std::runtime_error(err);
         std::ofstream csv(dir / "data.csv", std::ios::trunc);
